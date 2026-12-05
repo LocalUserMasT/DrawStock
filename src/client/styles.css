@@ -1,0 +1,910 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f0f1f4;
+  --border: #dde0e6;
+  --text: #191919;
+  --text-secondary: #5f6368;
+  --grid: #e7e9ee;
+  --accent: #257de0;
+  --accent-ink: #ffffff;
+  --up: #0b7a2a;
+  --up-bg: #e6f5ea;
+  --down: #c62828;
+  --down-bg: #fdecec;
+  --warn-bg: #fff4d6;
+  --danger: #c62828;
+  /* 系列色（上場順で固定）。dataviz 参照パレット・検証済み */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-other: #9c9c9c;
+  --radius: 12px;
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+  font-feature-settings: "palt";
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111214;
+    --surface: #1b1c1f;
+    --surface-2: #25262a;
+    --border: #34363b;
+    --text: #efefef;
+    --text-secondary: #a4a7ad;
+    --grid: #2c2e33;
+    --accent: #338ced;
+    --up: #5bd37a;
+    --up-bg: #183222;
+    --down: #ff7a7a;
+    --down-bg: #3a1c1c;
+    --warn-bg: #3a3218;
+    --danger: #ff7a7a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
+    --series-other: #7d7d7d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+body {
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+h3 {
+  margin: 0 0 0.5em;
+  line-height: 1.25;
+}
+h2 {
+  font-size: 1rem;
+}
+h3 {
+  font-size: 0.95rem;
+}
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+input,
+select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.55em 0.7em;
+  min-width: 0;
+}
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+.fine {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin: 0.5em 0 0;
+}
+.pad {
+  padding: 1rem;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.strong {
+  font-weight: 700;
+}
+.row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1rem;
+}
+.error-text {
+  color: var(--danger);
+  margin: 0.5em 0 0;
+}
+
+/* ---------- ボタン ---------- */
+.btn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 0.55em 1em;
+  cursor: pointer;
+  font-weight: 600;
+  touch-action: manipulation;
+  min-height: 40px;
+}
+.btn:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.btn.ghost {
+  background: transparent;
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn.small {
+  padding: 0.3em 0.7em;
+  min-height: 34px;
+  font-size: 0.85rem;
+}
+.btn.wide {
+  width: 100%;
+  margin-top: 0.6rem;
+}
+.btn.on {
+  outline: 2px solid var(--accent);
+}
+.btn.floating {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 30;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+}
+
+.badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  padding: 0.05em 0.5em;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-left: 0.4em;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.badge.me {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.badge.closed {
+  background: var(--down-bg);
+  color: var(--down);
+  border-color: transparent;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 0.25rem;
+  flex-wrap: wrap;
+}
+.panel-head h2 {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+.code,
+.code-input {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.12em;
+}
+
+/* ---------- ホーム ---------- */
+.home,
+.lobby,
+.final {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+  display: grid;
+  gap: 1rem;
+}
+.hero {
+  text-align: center;
+  padding: 2rem 0 0.5rem;
+}
+.hero h1,
+.logo-small {
+  font-size: clamp(2.2rem, 8vw, 3.6rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  margin: 0;
+}
+.hero h1 span,
+.logo-small span {
+  color: var(--accent);
+}
+.logo-small {
+  font-size: 1.5rem;
+}
+.tagline {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0.3rem 0 0;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+.rules ol,
+.rules ul {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.centered {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.join-form {
+  width: min(380px, 100%);
+}
+
+/* ---------- ロビー ---------- */
+.lobby-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.room-code .code {
+  font-size: 1.4rem;
+}
+.invite {
+  display: flex;
+  gap: 0.5rem;
+}
+.invite input {
+  flex: 1;
+}
+.player-list {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.player-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--grid);
+}
+.player-list .name {
+  font-weight: 600;
+}
+.player-list li .btn,
+.player-list li .num {
+  margin-left: auto;
+}
+.player-list.compact {
+  padding: 0 1rem 0.5rem;
+}
+.player-list.compact li {
+  padding: 0.25rem 0;
+}
+.conn-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  flex: none;
+}
+.conn-dot.on {
+  background: var(--up);
+}
+.conn-dot.off {
+  background: transparent;
+  border: 2px solid var(--text-secondary);
+}
+
+/* ---------- ゲーム ---------- */
+.game {
+  padding: 0.5rem;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 0.5rem;
+}
+.tb-phase {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  justify-content: center;
+  font-weight: 700;
+}
+.phase-time {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+  text-align: right;
+}
+.phase-draw_only .phase-time,
+.phase-judging .phase-time {
+  color: var(--down);
+}
+.tb-money {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.prompt-bar,
+.info-bar {
+  background: var(--warn-bg);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.prompt-bar strong {
+  font-size: 1.25rem;
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+}
+.stage {
+  position: sticky;
+  top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.side {
+  display: grid;
+  gap: 0.5rem;
+}
+.canvas-block {
+  display: grid;
+  gap: 0.4rem;
+}
+.canvas-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 800 / 500;
+  background: #fff;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.canvas-wrap.drawable canvas {
+  cursor: crosshair;
+}
+.canvas-hidden {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+.hide-toggle {
+  justify-self: end;
+}
+.stage-note {
+  text-align: center;
+  padding: 0.5rem;
+  color: var(--text-secondary);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.6rem;
+}
+.tool-group {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  cursor: pointer;
+  padding: 0;
+}
+.swatch.on {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.width-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  padding: 0;
+}
+.width-btn span {
+  display: block;
+  border-radius: 50%;
+  background: var(--text);
+}
+.width-btn.on {
+  outline: 2px solid var(--accent);
+}
+
+/* 市場 */
+.stock-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.stock-table th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.stock-table th.num {
+  text-align: right;
+}
+.stock-table td {
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: middle;
+}
+.market .stock-table tbody tr {
+  cursor: pointer;
+}
+.stock-table tr.selected {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.stock-table tr.up .change {
+  color: var(--up);
+}
+.stock-table tr.down .change {
+  color: var(--down);
+}
+.stock-table tr.crash td:last-child {
+  color: var(--down);
+}
+.stock-table.compact {
+  font-size: 0.85rem;
+}
+.label-cell {
+  max-width: 12em;
+}
+.stock-label {
+  font-weight: 700;
+  word-break: break-all;
+}
+.sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+.dot {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+.order-dock {
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 1rem 1rem;
+}
+.order-panel,
+.listing-form {
+  display: grid;
+  gap: 0.5rem;
+}
+.order-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.order-head .btn {
+  margin-left: auto;
+}
+.qty-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.qty {
+  min-width: 3.5em;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.slip {
+  margin-left: auto;
+  font-size: 0.8rem;
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--text-secondary);
+}
+.slip select {
+  padding: 0.2em 0.4em;
+}
+.trade-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.btn.buy,
+.btn.sell {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6em;
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+.btn.buy small,
+.btn.sell small {
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.btn.buy {
+  background: var(--up-bg);
+  color: var(--up);
+  border-color: var(--up);
+}
+.btn.sell {
+  background: var(--down-bg);
+  color: var(--down);
+  border-color: var(--down);
+}
+.badge.closed,
+.panel-head .badge {
+  margin-left: 0;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  padding: 0.25em 0.7em;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.seg button.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.seg button:disabled {
+  opacity: 0.4;
+}
+.chart-box {
+  position: relative;
+  height: 240px;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+/* 準備・判定・結果 */
+.prepare {
+  display: grid;
+  gap: 0.5rem;
+}
+.secret-prompt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  background: var(--warn-bg);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+}
+.secret-prompt strong {
+  font-size: 2rem;
+}
+.initial-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.4rem;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 40;
+  overflow-y: auto;
+}
+.modal {
+  width: min(680px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.35);
+}
+.judge-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.judge-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.judge-list input {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.judge-list .seq {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  min-width: 4.5em;
+}
+.result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.reveal {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.reveal strong {
+  font-size: 1.8rem;
+}
+.verdict {
+  margin: 0.25rem 0 0.75rem;
+}
+.my-pnl {
+  font-size: 1.1rem;
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.my-pnl.up {
+  background: var(--up-bg);
+  color: var(--up);
+}
+.my-pnl.down {
+  background: var(--down-bg);
+  color: var(--down);
+}
+.result .stock-table tr.up .change,
+.result .stock-table tr.down .change {
+  font-weight: 700;
+}
+
+/* 最終結果 */
+.ranking {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.ranking li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.ranking li.winner {
+  background: var(--warn-bg);
+  font-size: 1.15rem;
+}
+.ranking .rank {
+  font-weight: 900;
+  min-width: 2.5em;
+}
+.ranking .num {
+  margin-left: auto;
+}
+
+/* 通知 */
+.notices {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 0.75rem;
+  display: grid;
+  gap: 0.4rem;
+  z-index: 50;
+  width: min(520px, calc(100% - 1.5rem));
+  pointer-events: none;
+}
+.notice {
+  pointer-events: auto;
+  text-align: left;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+  cursor: pointer;
+}
+.notice.ok {
+  border-left-color: var(--up);
+}
+.notice.error {
+  border-left-color: var(--down);
+}
+.conn-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  text-align: center;
+  background: var(--down);
+  color: #fff;
+  padding: 0.25rem;
+  z-index: 60;
+  font-size: 0.85rem;
+}
+
+/* ---------- スマートフォン：Canvas を上、株式一覧と注文を下に ---------- */
+@media (max-width: 860px) {
+  .game {
+    padding: 0.35rem;
+  }
+  .topbar {
+    grid-template-columns: 1fr auto;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.85rem;
+  }
+  .tb-round {
+    grid-column: 1;
+  }
+  .tb-phase {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .phase-label {
+    font-size: 0.75rem;
+  }
+  .tb-money {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+  .game-grid {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    top: 0;
+    z-index: 10;
+    background: var(--bg);
+    padding-bottom: 0.25rem;
+  }
+  .order-dock {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    box-shadow: 0 -6px 16px rgb(0 0 0 / 0.12);
+    border-radius: 0 0 var(--radius) var(--radius);
+    z-index: 5;
+  }
+  .chart-box {
+    height: 200px;
+  }
+  .toolbar {
+    gap: 0.35rem 0.6rem;
+  }
+  .swatch {
+    width: 28px;
+    height: 28px;
+  }
+  .label-cell {
+    max-width: 8em;
+  }
+}
+
+.stage:has(.prepare) {
+  position: static;
+}
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.result .stock-table td,
+.result .stock-table th {
+  white-space: nowrap;
+}

@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { RULES, formatCoins } from "../../shared/rules";
+import type { Session } from "../api";
+import type { RoomApi } from "../useRoom";
+
+export function Lobby({ api, session }: { api: RoomApi; session: Session }) {
+  const room = api.state.room!;
+  const isHost = room.hostId === session.playerId;
+  const url = `${location.origin}/r/${room.code}`;
+  const [copied, setCopied] = useState(false);
+  const enough = room.players.length >= RULES.minPlayers;
+
+  const copy = async () => {
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: "DRAW STOCK", text: "DRAW STOCK で遊ぼう", url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch {
+      /* 共有キャンセル */
+    }
+  };
+
+  return (
+    <main className="lobby">
+      <header className="lobby-head">
+        <h1 className="logo-small">
+          DRAW <span>STOCK</span>
+        </h1>
+        <div className="room-code">
+          ルームコード <strong className="code">{room.code}</strong>
+        </div>
+      </header>
+
+      <section className="panel pad">
+        <h2>招待URL</h2>
+        <div className="invite">
+          <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="招待URL" />
+          <button className="btn" onClick={copy}>
+            {copied ? "コピーしました" : "共有／コピー"}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel pad">
+        <h2>
+          参加者 {room.players.length}/{RULES.maxPlayers}
+        </h2>
+        <ul className="player-list">
+          {room.players.map((p) => (
+            <li key={p.id}>
+              <span className={`conn-dot ${p.connected ? "on" : "off"}`} aria-label={p.connected ? "接続中" : "未接続"} />
+              <span className="name">{p.nickname}</span>
+              {p.isHost && <span className="badge">ホスト</span>}
+              {p.id === session.playerId && <span className="badge me">あなた</span>}
+              {isHost && p.id !== session.playerId && (
+                <button className="btn ghost small" onClick={() => api.send({ type: "kick", playerId: p.id })}>
+                  退出させる
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {isHost ? (
+          <button className="btn primary wide" disabled={!enough} onClick={() => api.send({ type: "start_game" })}>
+            {enough ? "ゲーム開始" : `あと${RULES.minPlayers - room.players.length}人で開始できます`}
+          </button>
+        ) : (
+          <p className="muted">ホストの開始を待っています…</p>
+        )}
+        <button className="btn ghost wide" onClick={() => api.send({ type: "leave" })}>
+          ルームを出る
+        </button>
+      </section>
+
+      <section className="panel pad rules">
+        <h2>ルール</h2>
+        <ul>
+          <li>初期資金 {formatCoins(RULES.initialCash)}。ラウンド数は人数と同じで、全員が1回ずつ描きます。</li>
+          <li>描画 {RULES.drawMs / 1000} 秒。市場は終了 {RULES.marketCloseBeforeEndMs / 1000} 秒前に閉鎖。</li>
+          <li>株価は初値 {formatCoins(RULES.initialPrice)}、1株買うごとに +1 C、売るごとに −1 C（上限 {formatCoins(RULES.priceMax)}、1注文 {RULES.maxOrderQty} 株まで）。</li>
+          <li>上場手数料 {formatCoins(RULES.listingFee)}。1人 {RULES.maxListingsPerPlayer} 銘柄・全体 {RULES.maxStocksPerRound} 銘柄まで。</li>
+          <li>正解株は閉鎖時株価 × 1.5、不正解株は 0 C。同じ意味の銘柄は最初に上場されたものだけが正解。</li>
+          <li>描画担当は文字・数字で答えを書かないでください。正解株の利益合計の 30% が描画報酬になります。</li>
+          <li>精算後に現金が 0 になると、以降は観戦のみになります。</li>
+        </ul>
+      </section>
+    </main>
+  );
+}
