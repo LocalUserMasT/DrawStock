@@ -2,12 +2,14 @@
 // 通信・永続化は持たず、時刻と乱数は外から渡す。送信すべきメッセージは outbox に積む。
 import { buyCost, costRemovedOnSell, drawerReward, priceAt, sellProceeds, settlePrice } from "../shared/market";
 import { canonicalLabel, displayLabel, validateLabel } from "../shared/normalize";
+import { computeAccount, rankBy } from "../shared/pnl";
 import type {
   ClientMessage,
   DrawEventView,
   DrawPayload,
   ErrorCode,
   JudgmentStock,
+  Leaderboard,
   MarketPublic,
   MeView,
   OrderResult,
@@ -76,7 +78,15 @@ export interface RoundState {
   listingsBy: Record<string, number>;
   marketVersion: number;
   startCash: Record<string, number>;
+  /** 4.7節：ラウンド内の会計（確定損益・上場手数料・描画報酬） */
+  accounts?: Record<string, RoundAccount>;
   settledAt: number | null;
+}
+
+export interface RoundAccount {
+  realizedByStock: Record<string, number>;
+  listingFees: number;
+  drawerReward: number;
 }
 
 export interface GameState {
@@ -380,6 +390,7 @@ export class Game {
       listingsBy: {},
       marketVersion: 0,
       startCash,
+      accounts: {},
       settledAt: null,
     };
     s.status = "PREPARING";
@@ -388,6 +399,8 @@ export class Game {
     this.broadcastRoom();
     this.send(only(drawerId), { type: "private_prompt", roundId: s.round.roundId, prompt: prompt.answer });
     this.broadcastMarket();
+    for (const pl of s.players) this.send(only(pl.id), { type: "balance_update", me: this.meView(pl.id) });
+    this.broadcastLeaderboard();
   }
 
   private pickPrompt(): Prompt {
@@ -454,6 +467,7 @@ export class Game {
     this.touch(now);
     this.broadcastRoom();
     this.send(ALL, { type: "round_start", round: this.roundPublic()!, market: this.marketPublic()! });
+    this.broadcastLeaderboard();
   }
 
   private closeMarket(now: number) {
@@ -469,6 +483,7 @@ export class Game {
     this.broadcastRoom();
     this.send(ALL, { type: "market_closed", roundId: r.roundId, closePrices, drawDeadline: r.drawDeadline! });
     this.broadcastMarket();
+    this.broadcastLeaderboard();
   }
 
   private beginJudging(now: number) {
@@ -523,6 +538,11 @@ export class Game {
     const redemption: Record<string, number> = {};
     const winningQty: Record<string, number> = {};
     for (const pl of s.players) {
+      // 確定損益：精算受取額 − 残存取得原価（不正解株は受取 0）
+      for (const [stockId, hold] of Object.entries(r.holdings[pl.id] ?? {})) {
+        const paid = winner && stockId === winner.id && sp !== null ? hold.qty * sp : 0;
+        this.addRealized(pl.id, stockId, paid - hold.cost);
+      }
       const h = winner ? r.holdings[pl.id]?.[winner.id] : undefined;
       if (h && h.qty > 0 && sp !== null) {
         const amount = h.qty * sp;
@@ -532,11 +552,14 @@ export class Game {
         pl.cash += amount;
       }
     }
-    // 保有株はすべて精算して数量 0 に（不正解株は 0 C）
+    // 保有株はすべて精算して数量 0 に（不正解株は 0円）
     r.holdings = {};
     const reward = drawerReward(gains);
     const drawer = this.player(r.drawerId);
-    if (drawer) drawer.cash += reward;
+    if (drawer) {
+      drawer.cash += reward;
+      this.account(drawer.id).drawerReward += reward;
+    }
     r.settledAt = now;
     this.state.lastResult = this.buildResult(null, selectedIds, winner, sp, redemption, winningQty, reward, now);
     this.send(ALL, {
@@ -558,6 +581,7 @@ export class Game {
       if (r.startCash[pl.id] !== undefined) pl.cash = r.startCash[pl.id];
     }
     r.holdings = {};
+    r.accounts = {};
     if (r.marketDeadline !== null && r.stocks.every((st) => st.closePrice === null)) {
       for (const st of r.stocks) st.closePrice = priceAt(st.q);
     }
@@ -624,6 +648,7 @@ export class Game {
     this.broadcastMarket();
     this.send(ALL, { type: "round_end", result: s.lastResult! });
     for (const pl of s.players) this.send(only(pl.id), { type: "balance_update", me: this.meView(pl.id) });
+    this.broadcastLeaderboard();
   }
 
   private finish(now: number) {
@@ -637,6 +662,7 @@ export class Game {
     this.touch(now);
     this.broadcastRoom();
     this.send(ALL, { type: "game_end", ranking: s.ranking });
+    this.broadcastLeaderboard();
   }
 
   computeRanking(): RankingEntry[] {
@@ -758,7 +784,10 @@ export class Game {
     this.state.orders[key] = result;
     this.touch(now);
     // 市場情報を先に配信し、約定結果の表示時に新銘柄名を参照できるようにする
-    if (result.ok) this.broadcastMarket();
+    if (result.ok) {
+      this.broadcastMarket();
+      this.broadcastLeaderboard();
+    }
     this.send(only(p.id), { type: "trade_result", result });
     if (result.ok) this.send(only(p.id), { type: "balance_update", me: this.meView(p.id) });
   }
@@ -795,7 +824,9 @@ export class Game {
       amount = sellProceeds(st.q, msg.qty);
       if (amount < msg.limitTotal) throw new GameError("PRICE_MOVED", "価格が変動し、受取額が許容額を下回りました");
       p.cash += amount;
-      h.cost -= costRemovedOnSell(h.qty, h.cost, msg.qty);
+      const removed = costRemovedOnSell(h.qty, h.cost, msg.qty);
+      this.addRealized(p.id, st.id, amount - removed);
+      h.cost -= removed;
       h.qty -= msg.qty;
       st.q -= msg.qty;
     }
@@ -851,6 +882,7 @@ export class Game {
     r.listingsBy[p.id] = (r.listingsBy[p.id] ?? 0) + 1;
     p.lastListingAt = now;
     p.cash -= total;
+    this.account(p.id).listingFees += RULES.listingFee;
     if (msg.qty > 0) {
       const holdings = (r.holdings[p.id] ??= {});
       holdings[st.id] = { qty: msg.qty, cost };
@@ -1010,6 +1042,11 @@ export class Game {
       cash: p?.cash ?? 0,
       holdings: Object.entries(holdings).map(([stockId, h]) => ({ stockId, qty: h.qty, cost: h.cost })),
       listingsThisRound: r?.listingsBy[playerId] ?? 0,
+      openingCash: r?.startCash[playerId] ?? p?.cash ?? 0,
+      realizedByStock: { ...(r?.accounts?.[playerId]?.realizedByStock ?? {}) },
+      listingFees: r?.accounts?.[playerId]?.listingFees ?? 0,
+      drawerReward: r?.accounts?.[playerId]?.drawerReward ?? 0,
+      marketVersion: r?.marketVersion ?? 0,
     };
   }
 
@@ -1030,8 +1067,64 @@ export class Game {
           : null,
       lastResult: s.status === "ROUND_RESULT" || s.status === "FINISHED" ? s.lastResult : null,
       ranking: s.ranking,
+      leaderboard: this.leaderboardVisibleTo(playerId) ? this.leaderboard() : null,
       draws: this.drawLog.filter((d) => d.drawSeq > afterDrawSeq),
     };
+  }
+
+  private account(playerId: string): RoundAccount {
+    const r = this.state.round!;
+    r.accounts ??= {};
+    return (r.accounts[playerId] ??= { realizedByStock: {}, listingFees: 0, drawerReward: 0 });
+  }
+
+  private addRealized(playerId: string, stockId: string, amount: number) {
+    const a = this.account(playerId);
+    a.realizedByStock[stockId] = (a.realizedByStock[stockId] ?? 0) + amount;
+  }
+
+  /** 4.8節：全員の評価総資産・ラウンド損益・累計損益（同じ市場バージョンの価格で計算） */
+  leaderboard(): Leaderboard {
+    const s = this.state;
+    const r = s.round;
+    const prices: Record<string, number> = {};
+    for (const st of r?.stocks ?? []) prices[st.id] = st.closePrice ?? priceAt(st.q);
+    const rows = s.players.map((p) => {
+      const me = this.meView(p.id);
+      const acc = computeAccount(me, prices);
+      return { p, acc };
+    });
+    return {
+      roundId: r?.roundId ?? null,
+      marketVersion: r?.marketVersion ?? 0,
+      final: s.status === "ROUND_RESULT" || s.status === "FINISHED",
+      entries: rankBy(rows, (x) => x.acc.totalAssets).map(({ item: { p, acc }, rank }) => ({
+        playerId: p.id,
+        nickname: p.nickname,
+        rank,
+        totalAssets: acc.totalAssets,
+        roundPnl: acc.roundPnl,
+        cumulativePnl: acc.cumulativePnl,
+        isDrawer: r?.drawerId === p.id,
+        eliminated: p.eliminated,
+      })),
+    };
+  }
+
+  /** 判定中は全員に非表示。プレイ中は描画担当者に送らない（不正判定の抑制）。精算後は全員 */
+  leaderboardVisibleTo(playerId: string): boolean {
+    const s = this.state;
+    if (s.status === "LOBBY" || s.status === "JUDGING" || s.status === "SETTLING") return false;
+    if (s.status === "ROUND_RESULT" || s.status === "FINISHED") return true;
+    return s.round?.drawerId !== playerId;
+  }
+
+  private broadcastLeaderboard() {
+    const s = this.state;
+    if (s.status === "LOBBY" || s.status === "JUDGING" || s.status === "SETTLING") return;
+    const msg: ServerPayload = { type: "leaderboard_update", leaderboard: this.leaderboard() };
+    if (s.status === "ROUND_RESULT" || s.status === "FINISHED" || !s.round) this.send(ALL, msg);
+    else this.send({ kind: "except", playerId: s.round.drawerId }, msg);
   }
 
   private broadcastRoom() {

@@ -410,11 +410,17 @@ tr:focus-visible {
   gap: 0.5rem;
   align-items: start;
 }
-.stage {
-  position: sticky;
-  top: 0.5rem;
+.main-col {
   display: grid;
   gap: 0.5rem;
+  min-width: 0;
+}
+.stage {
+  display: grid;
+  gap: 0.5rem;
+}
+.mobile-tabs {
+  display: none;
 }
 .side {
   display: grid;
@@ -906,5 +912,112 @@ tr:focus-visible {
 }
 .result .stock-table td,
 .result .stock-table th {
+  white-space: nowrap;
+}
+
+/* ---------- 損益表・ランキング ---------- */
+.signed.pos {
+  color: var(--up);
+}
+.signed.neg {
+  color: var(--down);
+}
+.signed.zero {
+  color: var(--text-secondary);
+}
+.signed.strong {
+  font-weight: 700;
+}
+.pnl-summary,
+.pnl-extra {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.25rem 1rem 0.75rem;
+}
+.pnl-extra {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.5rem;
+  margin-bottom: 0;
+}
+.pnl-summary > div,
+.pnl-extra > div {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 0.45rem 0.65rem;
+}
+.pnl-summary dt,
+.pnl-extra dt {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+.pnl-summary dd,
+.pnl-extra dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.05rem;
+}
+.stock-table tfoot th,
+.stock-table tfoot td {
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+}
+.stock-table tfoot th {
+  text-align: left;
+  color: var(--text);
+}
+.conn-dot.inline {
+  display: inline-block;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+.ranking-panel tr.selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+@media (max-width: 860px) {
+  .stage {
+    position: sticky;
+  }
+  .main-col {
+    display: contents;
+  }
+  .mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.25rem;
+  }
+  .mobile-tabs button {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 0.5rem 0;
+    font-weight: 700;
+    font-size: 0.85rem;
+  }
+  .mobile-tabs button.on {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+  }
+  .tabbed:not(.tab-on) {
+    display: none;
+  }
+  .pnl-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 横に広い表はパネル内で横スクロールし、ページ幅を広げない */
+.game-grid > *,
+.main-col > *,
+.side > * {
+  min-width: 0;
+}
+.pnl .stock-table td,
+.pnl .stock-table th,
+.ranking-panel .stock-table td:first-child,
+.ranking-panel .stock-table th {
   white-space: nowrap;
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
   ClientMessage,
   JudgmentStock,
+  Leaderboard,
   MarketPublic,
   MeView,
   OrderResult,
@@ -11,7 +12,7 @@ import type {
   RoundResult,
   ServerMessage,
 } from "../shared/protocol";
-import { PROTOCOL_VERSION } from "../shared/rules";
+import { PROTOCOL_VERSION, formatYen } from "../shared/rules";
 import type { Session } from "./api";
 import { DrawStore } from "./drawStore";
 
@@ -30,6 +31,8 @@ export interface RoomState {
   judgment: { roundId: string; stocks: JudgmentStock[]; deadline: number } | null;
   lastResult: RoundResult | null;
   ranking: RankingEntry[] | null;
+  /** 全員のライブランキング。描画担当のプレイ中・判定中は null */
+  leaderboard: Leaderboard | null;
   notices: Notice[];
   /** 重複上場時に案内する既存銘柄 */
   focusStockId: string | null;
@@ -51,6 +54,7 @@ const initial: RoomState = {
   judgment: null,
   lastResult: null,
   ranking: null,
+  leaderboard: null,
   notices: [],
   focusStockId: null,
 };
@@ -92,6 +96,7 @@ function reducer(s: RoomState, a: Action): RoomState {
         judgment: m.judgment,
         lastResult: m.lastResult,
         ranking: m.ranking,
+        leaderboard: m.leaderboard,
       };
     case "room_state": {
       const roundChanged = m.room.round?.roundId !== s.room?.round?.roundId;
@@ -103,6 +108,8 @@ function reducer(s: RoomState, a: Action): RoomState {
         lastResult: m.room.status === "ROUND_RESULT" || m.room.status === "FINISHED" ? s.lastResult : null,
         ranking: m.room.status === "FINISHED" ? s.ranking : null,
         market: roundChanged ? null : s.market,
+        // 判定中は全員のランキングを隠す。ラウンドが変わったら次の配信を待つ
+        leaderboard: roundChanged || m.room.status === "JUDGING" || m.room.status === "LOBBY" ? null : s.leaderboard,
         focusStockId: roundChanged ? null : s.focusStockId,
       };
     }
@@ -116,6 +123,13 @@ function reducer(s: RoomState, a: Action): RoomState {
       return pushNotice(s, "info", "市場が閉鎖されました。残り10秒は描画のみです");
     case "balance_update":
       return { ...s, me: m.me };
+    case "leaderboard_update": {
+      const cur = s.leaderboard;
+      const next = m.leaderboard;
+      // 同一ラウンドの古い市場バージョンは無視（確定値は常に採用）
+      if (cur && cur.roundId === next.roundId && next.marketVersion < cur.marketVersion && !next.final) return s;
+      return { ...s, leaderboard: next };
+    }
     case "judgment_request":
       return { ...s, judgment: { roundId: m.roundId, stocks: m.stocks, deadline: m.deadline } };
     case "judgment_result":
@@ -142,7 +156,7 @@ function applyOrderResult(s: RoomState, r: OrderResult): RoomState {
     const next = pushNotice(s, "error", r.message);
     return r.existingStockId ? { ...next, focusStockId: r.existingStockId } : next;
   }
-  const coins = (n: number) => `${(n / 100).toLocaleString("ja-JP")} C`;
+  const coins = (n: number) => formatYen(n);
   const text =
     r.kind === "listing"
       ? `「${label(r.stockId)}」を上場しました（手数料 ${coins(r.fee)}${r.qty ? `・${r.qty}株購入 ${coins(r.amount)}` : ""}）`
