@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { buyCost, sellProceeds } from "../../shared/market";
 import type { MarketPublic, MeView, StockPublic } from "../../shared/protocol";
-import { RULES, formatCoins } from "../../shared/rules";
+import { RULES, formatYen } from "../../shared/rules";
 import { seriesColor } from "./PriceChart";
 
 export function changeText(diff: number): string {
-  if (diff > 0) return `▲ ${formatCoins(diff, { sign: true })}`;
-  if (diff < 0) return `▼ ${formatCoins(diff)}`;
-  return "― ±0 C";
+  if (diff > 0) return `▲ ${formatYen(diff, { sign: true })}`;
+  if (diff < 0) return `▼ ${formatYen(diff)}`;
+  return "― ±0円";
 }
 
 const SLIPPAGE = [
@@ -73,7 +73,7 @@ export function MarketPanel(props: Props) {
                     <span className="stock-label">{s.label}</span>
                     <span className="sub">{s.initial ? "初期銘柄" : `${s.listedByName} 上場`}</span>
                   </td>
-                  <td className="num strong">{formatCoins(s.closePrice ?? s.price)}</td>
+                  <td className="num strong">{formatYen(s.closePrice ?? s.price)}</td>
                   <td className="num change">{changeText(diff)}</td>
                   <td className="num">{h ? `${h.qty}株` : "—"}</td>
                 </tr>
@@ -124,7 +124,7 @@ function OrderPanel({
         <strong>
           #{stock.listingSeq} {stock.label}
         </strong>
-        <span className="muted">現在 {formatCoins(stock.price)}・保有 {held}株</span>
+        <span className="muted">現在 {formatYen(stock.price)}・保有 {held}株</span>
         <button className="btn ghost small" onClick={onClose} aria-label="閉じる">
           ×
         </button>
@@ -155,15 +155,15 @@ function OrderPanel({
       <div className="trade-buttons">
         <button className="btn buy" disabled={!canTrade || buy > cash} onClick={() => onTrade(stock.id, "buy", qty, buyLimit)}>
           <span>買う</span>
-          <small>見積 {formatCoins(buy)}</small>
+          <small>見積 {formatYen(buy)}</small>
         </button>
         <button className="btn sell" disabled={!canTrade || sell === null} onClick={() => sell !== null && onTrade(stock.id, "sell", qty, sellLimit)}>
           <span>売る</span>
-          <small>{sell === null ? "保有不足" : `見積 ${formatCoins(sell)}`}</small>
+          <small>{sell === null ? "保有不足" : `見積 ${formatYen(sell)}`}</small>
         </button>
       </div>
       <p className="fine">
-        1株ごとに価格が1 C動きます。購入後 {formatCoins(Math.min(RULES.priceMax, stock.price + qty * RULES.priceStep))}
+        1株ごとに価格が1円動きます。購入後 {formatYen(Math.min(RULES.priceMax, stock.price + qty * RULES.priceStep))}
         {buy > cash && canTrade ? "・現金不足" : ""}
       </p>
     </div>
@@ -198,7 +198,7 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
       <div className="order-head">
         <strong>新規上場</strong>
         <span className="muted">
-          手数料 {formatCoins(RULES.listingFee)}・あと {left} 銘柄
+          手数料 {formatYen(RULES.listingFee)}・あと {left} 銘柄
         </span>
       </div>
       <input
@@ -227,7 +227,7 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
         </button>
       </div>
       <button className="btn primary wide" disabled={!label.trim() || left <= 0 || full || total > cash || cooldown}>
-        上場する（合計 {formatCoins(total)}）
+        上場する（合計 {formatYen(total)}）
       </button>
       <p className="fine">
         {full
@@ -237,52 +237,5 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
             : "表記ゆれ（ネコ／ねこ／ﾈｺ）は同じ銘柄とみなされます。銘柄を選ぶと売買できます。"}
       </p>
     </form>
-  );
-}
-
-export function HoldingsPanel({ market, me }: { market: MarketPublic | null; me: MeView | null }) {
-  if (!me) return null;
-  const rows = me.holdings
-    .map((h) => ({ h, s: market?.stocks.find((s) => s.id === h.stockId) }))
-    .filter((r): r is { h: (typeof me.holdings)[number]; s: StockPublic } => !!r.s);
-  const value = rows.reduce((sum, { h, s }) => sum + h.qty * (s.closePrice ?? s.price), 0);
-  return (
-    <section className="panel holdings" aria-label="資産">
-      <header className="panel-head">
-        <h2>保有株</h2>
-        <span className="muted">評価資産（参考） {formatCoins(me.cash + value)}</span>
-      </header>
-      {rows.length === 0 ? (
-        <p className="muted pad">保有株はありません</p>
-      ) : (
-        <table className="stock-table compact">
-          <thead>
-            <tr>
-              <th scope="col">銘柄</th>
-              <th scope="col" className="num">数量</th>
-              <th scope="col" className="num">平均取得</th>
-              <th scope="col" className="num">現在値</th>
-              <th scope="col" className="num">含み損益</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ h, s }) => {
-              const price = s.closePrice ?? s.price;
-              const pnl = h.qty * price - h.cost;
-              return (
-                <tr key={s.id} className={pnl > 0 ? "up" : pnl < 0 ? "down" : ""}>
-                  <td>{s.label}</td>
-                  <td className="num">{h.qty}</td>
-                  <td className="num">{formatCoins(Math.round(h.cost / h.qty))}</td>
-                  <td className="num">{formatCoins(price)}</td>
-                  <td className="num change">{pnl === 0 ? "±0 C" : formatCoins(pnl, { sign: true })}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      <p className="fine pad">評価資産は現金＋保有数×現在値。全株を売った場合の受取額とは異なります。</p>
-    </section>
   );
 }

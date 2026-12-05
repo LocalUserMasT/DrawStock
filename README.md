@@ -1,12 +1,16 @@
 # DRAW STOCK（仮称）
 
-設計書 `DRAW_STOCK_design_v0.2.md` に基づくブラウザ用パーティーゲームの実装（P1〜P5 相当）。
+設計書 `DRAW_STOCK_design_v0.3.md` に基づくブラウザ用パーティーゲームの実装（P1〜P5 相当）。
+
+通貨の表示単位は円（¥）だが、実際の日本円ではない無償のゲーム内仮想資金で、購入・換金・譲渡はできない。
+
+変更履歴は `log.md` を参照。
 
 ## 構成
 
 | パス | 内容 |
 |---|---|
-| `src/shared/` | ルール定数（暫定値はすべて `rules.ts`）、価格式 `market.ts`、表記ゆれ正規化 `normalize.ts`、通信型 `protocol.ts` |
+| `src/shared/` | ルール定数（暫定値はすべて `rules.ts`）、価格式 `market.ts`、損益計算 `pnl.ts`、表記ゆれ正規化 `normalize.ts`、通信型 `protocol.ts` |
 | `src/worker/game.ts` | ゲーム進行・市場・判定・精算の純粋ロジック（時刻と乱数は外部から注入） |
 | `src/worker/room.ts` | Durable Object（1ルーム1インスタンス）。WebSocket Hibernation、SQLite 永続化、Alarm による締切 |
 | `src/worker/index.ts` | Worker。`POST /api/rooms`・`POST /api/rooms/{code}/join`・`GET /api/rooms/{code}/ws` |
@@ -32,6 +36,6 @@ npm run deploy     # Cloudflare へデプロイ（wrangler login が必要）
 - 設計書に規定のない時間：準備 45 秒（超過で初期銘柄なしで開始）、判定 45 秒（超過でラウンド無効・残高復元）、結果表示 15 秒。
 - 描画担当の切断：10 秒猶予後ラウンド中止・ロールバックし、次の担当へ進む。
 - 銘柄が 0 の場合は判定を省略して「正解なし」で精算。
-- 他プレイヤーの残高は「直近の精算後残高」のみ公開（取引中の残高は本人にのみ配信）。
+- 全員の総資産・ラウンド損益・累計損益をライブランキングで公開（銘柄別保有・原価・現金内訳は非公開）。描画担当者にはプレイ中・判定中は配信しない。
 - 注文には許容額（スリッページ 0/10/30%）を付けて送り、超過時は `PRICE_MOVED`。
 - 未実装：通報導線、異議申し立て・再判定、ランクマッチ等（設計書で初期版対象外または未確定のもの）。

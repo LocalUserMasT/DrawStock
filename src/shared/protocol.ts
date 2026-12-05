@@ -100,6 +100,32 @@ export interface MeView {
   cash: number;
   holdings: HoldingView[];
   listingsThisRound: number;
+  /** 4.7節：損益計算用（評価額・含み損益は市場価格からクライアントで計算） */
+  openingCash: number;
+  realizedByStock: Record<string, number>;
+  listingFees: number;
+  drawerReward: number;
+  marketVersion: number;
+}
+
+/** 4.8節：公開するのは集計値のみ（銘柄別保有・原価・現金内訳は含めない） */
+export interface LeaderboardEntry {
+  playerId: string;
+  nickname: string;
+  rank: number;
+  totalAssets: number;
+  roundPnl: number;
+  cumulativePnl: number;
+  isDrawer: boolean;
+  eliminated: boolean;
+}
+
+export interface Leaderboard {
+  roundId: string | null;
+  marketVersion: number;
+  /** 確定値（精算後）なら true */
+  final: boolean;
+  entries: LeaderboardEntry[];
 }
 
 export interface JudgmentStock {
@@ -227,6 +253,7 @@ export type ServerPayload =
   | { type: "market_update"; market: MarketPublic }
   | { type: "trade_result"; result: OrderResult }
   | { type: "balance_update"; me: MeView }
+  | { type: "leaderboard_update"; leaderboard: Leaderboard }
   | { type: "market_closed"; roundId: string; closePrices: Record<string, number>; drawDeadline: number }
   | { type: "judgment_request"; roundId: string; stocks: JudgmentStock[]; deadline: number }
   | {
@@ -247,6 +274,8 @@ export type ServerPayload =
       judgment: { roundId: string; stocks: JudgmentStock[]; deadline: number } | null;
       lastResult: RoundResult | null;
       ranking: RankingEntry[] | null;
+      /** 役割に応じて null（描画担当のプレイ中・判定中） */
+      leaderboard: Leaderboard | null;
       draws: DrawEventView[];
     }
   | { type: "kicked" }

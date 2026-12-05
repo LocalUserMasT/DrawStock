@@ -12,7 +12,7 @@ import {
 } from "chart.js";
 import { useEffect, useRef } from "react";
 import type { MarketPublic } from "../../shared/protocol";
-import { MINOR_PER_COIN, RULES } from "../../shared/rules";
+import { MINOR_PER_YEN, RULES } from "../../shared/rules";
 
 Chart.register(LinearScale, LineController, LineElement, PointElement, Tooltip, Legend);
 
@@ -93,7 +93,7 @@ export function PriceChart({ market, selectedId, single, elapsedMs }: Props) {
             type: "linear",
             suggestedMin: 0,
             suggestedMax: 30,
-            title: { display: true, text: "株価（C）", color: text },
+            title: { display: true, text: "株価（円）", color: text },
             grid: { color: grid },
             ticks: { color: text },
           },
@@ -104,7 +104,7 @@ export function PriceChart({ market, selectedId, single, elapsedMs }: Props) {
           tooltip: {
             callbacks: {
               title: (items) => `${Math.floor(items[0].parsed.x ?? 0)} 秒`,
-              label: (item) => `${item.dataset.label}: ${item.parsed.y} C`,
+              label: (item) => `${item.dataset.label}: ${item.parsed.y}円`,
             },
           },
         },
@@ -122,7 +122,7 @@ export function PriceChart({ market, selectedId, single, elapsedMs }: Props) {
     const stocks = single ? market.stocks.filter((s) => s.id === selectedId) : market.stocks;
     const datasets: ChartDataset<"line">[] = stocks.map((s) => {
       const color = seriesColor(s.listingSeq);
-      const pts = s.history.map(([t, p]) => ({ x: t / 1000, y: p / MINOR_PER_COIN }));
+      const pts = s.history.map(([t, p]) => ({ x: t / 1000, y: p / MINOR_PER_YEN }));
       const lastPt = pts[pts.length - 1];
       if (lastPt && endSec > lastPt.x) pts.push({ x: endSec, y: lastPt.y });
       const emphasized = !selectedId || single || s.id === selectedId;
@@ -141,7 +141,7 @@ export function PriceChart({ market, selectedId, single, elapsedMs }: Props) {
         segment: emphasized ? undefined : { borderColor: () => color + "66" },
       };
     });
-    const maxPrice = Math.max(30, ...market.stocks.flatMap((s) => s.history.map(([, p]) => p / MINOR_PER_COIN)));
+    const maxPrice = Math.max(30, ...market.stocks.flatMap((s) => s.history.map(([, p]) => p / MINOR_PER_YEN)));
     chart.options.scales!.y!.suggestedMax = Math.min(110, Math.ceil((maxPrice + 5) / 10) * 10);
     chart.data.datasets = datasets;
     chart.update("none");

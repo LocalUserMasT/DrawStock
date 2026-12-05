@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ClientMessage, OrderResult, ServerPayload } from "../shared/protocol";
 import { RULES } from "../shared/rules";
+import { computeAccount } from "../shared/pnl";
 import { Game } from "./game";
 
-const C = 100;
+const YEN = 100;
 
 function seeded(seed: number) {
   return () => {
@@ -145,7 +146,7 @@ describe("1 ラウンドの流れ", () => {
     h.start(["スマホ", "ケーキ"]);
   });
 
-  it("初期銘柄は 10 C・登録順に上場、市場は 50 秒で閉鎖、描画は 60 秒まで", () => {
+  it("初期銘柄は 10円・登録順に上場、市場は 50 秒で閉鎖、描画は 60 秒まで", () => {
     expect(h.game.state.status).toBe("ACTIVE");
     expect(h.round.stocks.map((s) => [s.label, s.listingSeq])).toEqual([["スマホ", 1], ["ケーキ", 2]]);
     const [a] = h.investors;
@@ -166,33 +167,33 @@ describe("1 ラウンドの流れ", () => {
 
   it("スマホ／スマートフォンを両方選ぶと先発のスマホだけが正解。精算・報酬・引継ぎ", () => {
     const [a, b] = h.investors;
-    // A：スマホを 10 株（10..19 = 145 C）
-    expect(h.buy(a, "スマホ", 10)).toMatchObject({ ok: true, amount: 145 * C });
-    // B：スマートフォンを上場して 5 株同時購入（手数料 5 + 60 = 65 C）
-    expect(h.list(b, "スマートフォン", 5)).toMatchObject({ ok: true, fee: 5 * C, amount: 60 * C });
-    // B：スマホを 5 株（20..24 = 110 C）
-    expect(h.buy(b, "スマホ", 5)).toMatchObject({ ok: true, amount: 110 * C });
+    // A：スマホを 10 株（10..19 = 145円）
+    expect(h.buy(a, "スマホ", 10)).toMatchObject({ ok: true, amount: 145 * YEN });
+    // B：スマートフォンを上場して 5 株同時購入（手数料 5 + 60 = 65円）
+    expect(h.list(b, "スマートフォン", 5)).toMatchObject({ ok: true, fee: 5 * YEN, amount: 60 * YEN });
+    // B：スマホを 5 株（20..24 = 110円）
+    expect(h.buy(b, "スマホ", 5)).toMatchObject({ ok: true, amount: 110 * YEN });
     expect(h.stock("スマートフォン").listingSeq).toBe(3);
     h.advance(50_000);
-    expect(h.stock("スマホ").closePrice).toBe(25 * C);
+    expect(h.stock("スマホ").closePrice).toBe(25 * YEN);
     h.advance(10_000);
     h.judge(h.drawer, ["スマートフォン", "スマホ"]);
     const res = h.game.state.lastResult!;
     expect(res.winningStockId).toBe(h.stock("スマホ").id);
     expect(res.selectedStockIds).toEqual([h.stock("スマホ").id, h.stock("スマートフォン").id]);
     expect(res.settlePrice).toBe(3750); // 1.5 × 25 C
-    // A：10 × 37.5 = 375 C 受取、利益 375 − 145 = 230 C
-    expect(h.cash(a)).toBe(1000 * C - 145 * C + 375 * C);
-    // B：スマホ 5 × 37.5 = 187.5 C、スマートフォン株は 0 C
-    expect(h.cash(b)).toBe(1000 * C - 65 * C - 110 * C + 18750);
+    // A：10 × 37.5 = 375円 受取、利益 375 − 145 = 230 C
+    expect(h.cash(a)).toBe(1000 * YEN - 145 * YEN + 375 * YEN);
+    // B：スマホ 5 × 37.5 = 187.5円、スマートフォン株は 0 C
+    expect(h.cash(b)).toBe(1000 * YEN - 65 * YEN - 110 * YEN + 18750);
     // 報酬：(230 + 77.5) × 0.3 = 92.25 C
-    expect(h.cash(h.drawer)).toBe(1000 * C + 9225);
+    expect(h.cash(h.drawer)).toBe(1000 * YEN + 9225);
     expect(res.players.find((p) => p.playerId === h.drawer)?.reward).toBe(9225);
     expect(h.game.state.status).toBe("ROUND_RESULT");
     expect(h.round.holdings).toEqual({});
     // 判定の再送で二重精算しない
     h.judge(h.drawer, ["スマホ"]);
-    expect(h.cash(a)).toBe(1000 * C - 145 * C + 375 * C);
+    expect(h.cash(a)).toBe(1000 * YEN - 145 * YEN + 375 * YEN);
     // 次ラウンドへ残高引継ぎ
     const before = h.cash(a);
     h.advance(RULES.resultMs);
@@ -201,14 +202,14 @@ describe("1 ラウンドの流れ", () => {
     expect(h.cash(a)).toBe(before);
   });
 
-  it("正解なし（空集合）なら全銘柄 0 C、報酬 0", () => {
+  it("正解なし（空集合）なら全銘柄 0円、報酬 0", () => {
     const [a] = h.investors;
     h.buy(a, "ケーキ", 3);
     h.advance(60_000);
     h.judge(h.drawer, []);
     expect(h.game.state.lastResult!.winningStockId).toBeNull();
-    expect(h.cash(a)).toBe(1000 * C - 33 * C);
-    expect(h.cash(h.drawer)).toBe(1000 * C);
+    expect(h.cash(a)).toBe(1000 * YEN - 33 * YEN);
+    expect(h.cash(h.drawer)).toBe(1000 * YEN);
   });
 
   it("他人による判定・別ラウンド ID・他ラウンドの銘柄は拒否", () => {
@@ -252,16 +253,16 @@ describe("取引", () => {
     h.send(a, msg);
     expect(h.last(a, "trade_result")!.result).toEqual(first);
     expect(h.stock("ねこ").q).toBe(2);
-    expect(h.cash(a)).toBe(1000 * C - 21 * C);
+    expect(h.cash(a)).toBe(1000 * YEN - 21 * YEN);
   });
 
   it("許容金額超過は PRICE_MOVED で約定しない", () => {
     const [a, b] = h.investors;
     h.buy(b, "ねこ", 1);
-    expect(h.buy(a, "ねこ", 1, 10 * C)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
-    expect(h.cash(a)).toBe(1000 * C);
+    expect(h.buy(a, "ねこ", 1, 10 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
+    expect(h.cash(a)).toBe(1000 * YEN);
     h.buy(a, "ねこ", 2);
-    expect(h.sell(a, "ねこ", 2, 30 * C)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
+    expect(h.sell(a, "ねこ", 2, 30 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
   });
 
   it("残高不足・保有不足・数量上限", () => {
@@ -269,7 +270,7 @@ describe("取引", () => {
     expect(h.sell(a, "ねこ", 1)).toMatchObject({ ok: false, code: "INSUFFICIENT_SHARES" });
     expect(h.game.meView(a).holdings).toEqual([]);
     expect(h.buy(a, "ねこ", 11)).toMatchObject({ ok: false, code: "INVALID_INPUT" });
-    h.game.player(a)!.cash = 50 * C;
+    h.game.player(a)!.cash = 50 * YEN;
     expect(h.buy(a, "ねこ", 5)).toMatchObject({ ok: false, code: "INSUFFICIENT_FUNDS" });
   });
 
@@ -280,7 +281,7 @@ describe("取引", () => {
     expect(h.game.meView(a).holdings[0]).toEqual({ stockId: h.stock("ねこ").id, qty: 2, cost: 2200 });
     h.sell(a, "ねこ", 2);
     expect(h.game.meView(a).holdings).toEqual([]);
-    expect(h.cash(a)).toBe(1000 * C);
+    expect(h.cash(a)).toBe(1000 * YEN);
   });
 
   it("誤答株でも途中売却の利益は保持される", () => {
@@ -290,7 +291,7 @@ describe("取引", () => {
     h.sell(a, "ねこ", 5); // 24+23+22+21+20 = 110 C
     h.advance(60_000);
     h.judge(h.drawer, []);
-    expect(h.cash(a)).toBe(1050 * C);
+    expect(h.cash(a)).toBe(1050 * YEN);
   });
 });
 
@@ -301,12 +302,12 @@ describe("自由上場", () => {
     h.start(["ねこ"]);
   });
 
-  it("5 C 徴収、既存銘柄の価格は不変、上場連番は一意", () => {
+  it("5円 徴収、既存銘柄の価格は不変、上場連番は一意", () => {
     const [a, b] = h.investors;
     h.buy(a, "ねこ", 4);
     const p = h.game.marketPublic()!.stocks[0].price;
-    expect(h.list(a, "いぬ", 0)).toMatchObject({ ok: true, fee: 5 * C, amount: 0 });
-    expect(h.cash(a)).toBe(1000 * C - 46 * C - 5 * C);
+    expect(h.list(a, "いぬ", 0)).toMatchObject({ ok: true, fee: 5 * YEN, amount: 0 });
+    expect(h.cash(a)).toBe(1000 * YEN - 46 * YEN - 5 * YEN);
     h.list(b, "うさぎ", 0);
     expect(h.game.marketPublic()!.stocks.map((s) => s.listingSeq)).toEqual([1, 2, 3]);
     expect(h.game.marketPublic()!.stocks[0].price).toBe(p);
@@ -319,21 +320,21 @@ describe("自由上場", () => {
     const updates = h.inbox[b].filter((m) => m.type === "market_update");
     expect(updates).toHaveLength(1);
     const inu = (updates[0] as Extract<ServerPayload, { type: "market_update" }>).market.stocks.find((s) => s.label === "いぬ")!;
-    expect(inu.price).toBe(13 * C);
+    expect(inu.price).toBe(13 * YEN);
   });
 
   it("表記ゆれの重複は無料で拒否し既存銘柄へ案内", () => {
     const [a] = h.investors;
     expect(h.list(a, "ﾈｺ", 3)).toMatchObject({ ok: false, code: "DUPLICATE_STOCK", existingStockId: h.stock("ねこ").id });
-    expect(h.cash(a)).toBe(1000 * C);
+    expect(h.cash(a)).toBe(1000 * YEN);
     expect(h.round.stocks).toHaveLength(1);
   });
 
   it("資金不足なら手数料も含め全取消", () => {
     const [a] = h.investors;
-    h.game.player(a)!.cash = 20 * C;
+    h.game.player(a)!.cash = 20 * YEN;
     expect(h.list(a, "いぬ", 2)).toMatchObject({ ok: false, code: "INSUFFICIENT_FUNDS" });
-    expect(h.cash(a)).toBe(20 * C);
+    expect(h.cash(a)).toBe(20 * YEN);
     expect(h.round.stocks).toHaveLength(1);
     expect(h.round.nextListingSeq).toBe(2);
   });
@@ -359,7 +360,7 @@ describe("例外系の進行", () => {
     h.buy(a, "ねこ", 5);
     h.advance(60_000 + RULES.judgeMs);
     expect(h.game.state.lastResult!.aborted).toBe("JUDGE_TIMEOUT");
-    expect(h.cash(a)).toBe(1000 * C);
+    expect(h.cash(a)).toBe(1000 * YEN);
   });
 
   it("描画担当が 10 秒以内に復帰しなければラウンド中止・ロールバック", () => {
@@ -372,7 +373,7 @@ describe("例外系の進行", () => {
     expect(h.game.state.status).toBe("ACTIVE");
     h.advance(1_000);
     expect(h.game.state.lastResult!.aborted).toBe("DRAWER_LEFT");
-    expect(h.cash(a)).toBe(1000 * C);
+    expect(h.cash(a)).toBe(1000 * YEN);
   });
 
   it("復帰すれば継続", () => {
@@ -400,9 +401,9 @@ describe("例外系の進行", () => {
     h.start(["ねこ", "いぬ"]);
     const [a, b] = h.investors;
     const drawer1 = h.drawer;
-    h.game.player(a)!.cash = 10 * C;
+    h.game.player(a)!.cash = 10 * YEN;
     h.buy(a, "ねこ", 1);
-    h.game.player(b)!.cash = 10 * C;
+    h.game.player(b)!.cash = 10 * YEN;
     h.buy(b, "いぬ", 1);
     h.advance(60_000);
     h.judge(h.drawer, []);
@@ -428,5 +429,91 @@ describe("例外系の進行", () => {
     expect(h.game.state.status).toBe("FINISHED");
     h.send(h.players[0], { type: "rematch" });
     expect(h.game.state.status).toBe("LOBBY");
+  });
+});
+
+describe("損益表・ライブランキング（4.7・4.8節）", () => {
+  const acct = (h: Harness, pid: string) => {
+    const prices: Record<string, number> = {};
+    for (const s of h.game.marketPublic()?.stocks ?? []) prices[s.id] = s.closePrice ?? s.price;
+    return computeAccount(h.game.meView(pid), prices);
+  };
+  const entry = (h: Harness, pid: string) => h.game.leaderboard().entries.find((e) => e.playerId === pid)!;
+
+  it("部分売却・上場手数料・精算・報酬を反映し、総資産差分と内訳が一致する", () => {
+    const h = new Harness(3);
+    h.start(["ねこ", "いぬ"]);
+    const [a, b] = h.investors;
+    h.buy(a, "ねこ", 4); // 10+11+12+13 = 46
+    h.buy(b, "ねこ", 2);
+    h.sell(a, "ねこ", 2); // 15+14 = 29、原価 23 → 確定 +6
+    h.list(a, "うさぎ", 2); // 手数料 5 + 21
+    h.buy(a, "いぬ", 1);
+    let acc = acct(h, a);
+    expect(acc.realized).toBe(6 * YEN);
+    expect(acc.listingFees).toBe(5 * YEN);
+    expect(acc.roundPnl).toBe(acc.realized + acc.unrealized - acc.listingFees + acc.drawerReward);
+    expect(acc.roundPnl).toBe(acc.totalAssets - 1000 * YEN);
+    h.advance(60_000);
+    h.judge(h.drawer, ["ねこ"]);
+    acc = acct(h, a);
+    expect(acc.unrealized).toBe(0);
+    expect(acc.totalAssets).toBe(h.cash(a));
+    expect(acc.roundPnl).toBe(acc.realized - acc.listingFees);
+    expect(acc.rows.map((r) => r.stockId).sort()).toEqual([h.stock("ねこ").id, h.stock("いぬ").id, h.stock("うさぎ").id].sort());
+    const d = acct(h, h.drawer);
+    expect(d.drawerReward).toBeGreaterThan(0);
+    expect(d.roundPnl).toBe(d.drawerReward);
+  });
+
+  it("他人の取引で価格が動くと、取引していない保有者の評価額も更新される", () => {
+    const h = new Harness(3);
+    h.start(["ねこ"]);
+    const [a, b] = h.investors;
+    h.buy(a, "ねこ", 1);
+    const before = entry(h, a).totalAssets;
+    h.inbox[a] = [];
+    h.buy(b, "ねこ", 5);
+    expect(entry(h, a).totalAssets).toBe(before + 5 * YEN);
+    const lb = h.last(a, "leaderboard_update")!.leaderboard;
+    expect(lb.entries.find((e) => e.playerId === a)!.totalAssets).toBe(before + 5 * YEN);
+    expect(lb.marketVersion).toBe(h.round.marketVersion);
+  });
+
+  it("描画担当にはプレイ中・判定中に配信せず、精算後は全員へ配信", () => {
+    const h = new Harness(3);
+    h.start(["ねこ"]);
+    const [a] = h.investors;
+    h.buy(a, "ねこ", 1);
+    expect(h.last(h.drawer, "leaderboard_update")).toBeUndefined();
+    expect(h.last(a, "leaderboard_update")).toBeDefined();
+    expect((h.game.snapshotFor(h.drawer) as { leaderboard: unknown }).leaderboard).toBeNull();
+    h.advance(60_000);
+    expect(h.game.state.status).toBe("JUDGING");
+    expect((h.game.snapshotFor(a) as { leaderboard: unknown }).leaderboard).toBeNull();
+    h.inbox[a] = [];
+    h.judge(h.drawer, ["ねこ"]);
+    expect(h.last(h.drawer, "leaderboard_update")?.leaderboard.final).toBe(true);
+    expect(h.last(a, "leaderboard_update")?.leaderboard.final).toBe(true);
+  });
+
+  it("公開ランキングに他人の銘柄別保有・原価・現金は含まれない", () => {
+    const h = new Harness(3);
+    h.start(["ねこ"]);
+    h.buy(h.investors[0], "ねこ", 3);
+    const keys = new Set(h.game.leaderboard().entries.flatMap((e) => Object.keys(e)));
+    expect([...keys].sort()).toEqual(["cumulativePnl", "eliminated", "isDrawer", "nickname", "playerId", "rank", "roundPnl", "totalAssets"]);
+  });
+
+  it("ラウンド無効時は損益もリセット、次ラウンドの開始時現金は引継ぎ後の残高", () => {
+    const h = new Harness(3);
+    h.start(["ねこ"]);
+    const [a] = h.investors;
+    h.list(a, "いぬ", 1);
+    h.advance(60_000 + RULES.judgeMs);
+    expect(acct(h, a).listingFees).toBe(0);
+    expect(acct(h, a).roundPnl).toBe(0);
+    h.advance(RULES.resultMs);
+    expect(h.game.meView(a).openingCash).toBe(h.cash(a));
   });
 });

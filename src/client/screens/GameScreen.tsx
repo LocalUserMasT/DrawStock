@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RoundResult } from "../../shared/protocol";
-import { RULES, formatCoins } from "../../shared/rules";
+import { RULES, formatYen } from "../../shared/rules";
 import { clearSession, type Session } from "../api";
 import { DrawingCanvas } from "../components/DrawingCanvas";
-import { HoldingsPanel, MarketPanel } from "../components/MarketPanel";
+import { MarketPanel } from "../components/MarketPanel";
+import { MyPnlPanel, RankingPanel, Signed, useAccount } from "../components/PnlPanels";
 import { PriceChart } from "../components/PriceChart";
 import { newOrderId, secondsLeft, useServerNow } from "../hooks";
 import { navigate } from "../router";
@@ -25,6 +26,8 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
   const [chartSingle, setChartSingle] = useState(false);
   const [hideDrawing, setHideDrawing] = useState(false);
   const [resultOpen, setResultOpen] = useState(true);
+  const [tab, setTab] = useState<MobileTab>("trade");
+  const account = useAccount(state.market, state.me);
 
   // 重複上場・上場成功時に該当銘柄を選択
   useEffect(() => {
@@ -41,12 +44,16 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
   if (status === "FINISHED") return <FinalResult api={api} session={session} />;
 
   const phase = phaseInfo(status, round, now, isDrawer, drawer?.nickname ?? "?");
-  const cash = state.me?.cash ?? 0;
-  const value =
-    state.me?.holdings.reduce((sum, h) => {
-      const s = state.market?.stocks.find((x) => x.id === h.stockId);
-      return sum + (s ? h.qty * (s.closePrice ?? s.price) : 0);
-    }, 0) ?? 0;
+  const settled = status === "ROUND_RESULT";
+  // 描画担当者にはプレイ中の損益・ランキングを表示しない（不正判定の抑制）。精算後は表示
+  const showMyPnl = !isDrawer || settled;
+  const rankingHidden =
+    status === "JUDGING" || status === "SETTLING"
+      ? "判定中はランキングを非表示にしています"
+      : isDrawer && !settled
+        ? "描画担当中はランキングを表示しません。正解発表・精算後に表示されます。"
+        : null;
+  const panelClass = (t: MobileTab) => `tabbed${tab === t ? " tab-on" : ""}`;
   const elapsed = round?.startedAt ? now - round.startedAt : 0;
   const prompt = state.prompt && state.prompt.roundId === round?.roundId ? state.prompt.text : null;
 
@@ -63,9 +70,18 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
         </div>
         <div className="tb-money">
           <span>
-            現金 <strong>{formatCoins(cash)}</strong>
+            現金 <strong>{formatYen(state.me?.cash ?? 0)}</strong>
           </span>
-          {value > 0 && <span className="muted">評価 {formatCoins(cash + value)}</span>}
+          {account && showMyPnl && (
+            <>
+              <span>
+                総資産 <strong>{formatYen(account.totalAssets)}</strong>
+              </span>
+              <span>
+                今回 <Signed value={account.roundPnl} />
+              </span>
+            </>
+          )}
         </div>
       </header>
 
@@ -78,6 +94,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
       {me?.eliminated && <div className="info-bar">破産したため、観戦のみです。</div>}
 
       <div className="game-grid">
+        <div className="main-col">
         <div className="stage">
           {status === "PREPARING" && isDrawer && round ? (
             <PreparePanel api={api} roundId={round.roundId} prompt={prompt} seconds={secondsLeft(round.prepareDeadline, now)} />
@@ -99,9 +116,29 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
             </>
           )}
           {status === "JUDGING" && !isDrawer && <div className="stage-note">{drawer?.nickname} さんが正解を判定しています…</div>}
+          <nav className="mobile-tabs" role="tablist" aria-label="表示切替">
+            {MOBILE_TABS.map((t) => (
+              <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className={panelClass("pnl")}>
+          {showMyPnl ? (
+            <MyPnlPanel market={state.market} me={state.me} settled={settled} />
+          ) : (
+            <section className="panel pad muted">描画担当中は損益表を表示しません。精算後に表示されます。</section>
+          )}
+        </div>
+        <div className={panelClass("rank")}>
+          <RankingPanel leaderboard={state.leaderboard} players={room.players} myId={session.playerId} hiddenReason={rankingHidden} />
+        </div>
         </div>
 
         <div className="side">
+          <div className={panelClass("trade")}>
           <MarketPanel
             market={state.market}
             me={state.me}
@@ -117,8 +154,9 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
               round && api.order({ type: "create_stock", orderId: newOrderId(), roundId: round.roundId, label, qty, limitTotal })
             }
           />
+          </div>
           {state.market && state.market.stocks.length > 0 && (
-            <section className="panel" aria-label="株価チャート">
+            <section className={`panel ${panelClass("chart")}`} aria-label="株価チャート">
               <header className="panel-head">
                 <h2>株価推移</h2>
                 <div className="seg" role="group" aria-label="表示切替">
@@ -133,8 +171,6 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
               <PriceChart market={state.market} selectedId={selectedId} single={chartSingle && !!selectedId} elapsedMs={elapsed} />
             </section>
           )}
-          {!isDrawer && <HoldingsPanel market={state.market} me={state.me} />}
-          <Standings api={api} session={session} />
         </div>
       </div>
 
@@ -156,6 +192,14 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
     </main>
   );
 }
+
+type MobileTab = "trade" | "chart" | "pnl" | "rank";
+const MOBILE_TABS: { id: MobileTab; label: string }[] = [
+  { id: "trade", label: "売買" },
+  { id: "chart", label: "チャート" },
+  { id: "pnl", label: "損益" },
+  { id: "rank", label: "ランキング" },
+];
 
 function phaseInfo(
   status: string,
@@ -239,7 +283,7 @@ function JudgePanel({ api, now }: { api: RoomApi; now: number }) {
         <p>
           お題 <strong>{api.state.prompt?.text}</strong> と<strong>同じ意味</strong>の銘柄をすべて選んでください。
         </p>
-        <p className="fine">選んだ中で最も早く上場された1銘柄だけが正解になります（後から上場された同義語は0 C）。残り {secondsLeft(j.deadline, now)} 秒。</p>
+        <p className="fine">選んだ中で最も早く上場された1銘柄だけが正解になります（後から上場された同義語は0円）。残り {secondsLeft(j.deadline, now)} 秒。</p>
         <ul className="judge-list">
           {j.stocks.map((s) => (
             <li key={s.id}>
@@ -307,10 +351,10 @@ function RoundResultView({
               {winner ? (
                 <>
                   正解銘柄：<strong>#{winner.listingSeq} {winner.label}</strong>
-                  ・閉鎖時 {formatCoins(result.closePrices[winner.id])} × 1.5 ＝ <strong>{formatCoins(result.settlePrice!)}</strong>／株
+                  ・閉鎖時 {formatYen(result.closePrices[winner.id])} × 1.5 ＝ <strong>{formatYen(result.settlePrice!)}</strong>／株
                 </>
               ) : (
-                <>正解なし：全銘柄 0 C で精算</>
+                <>正解なし：全銘柄 0円で精算</>
               )}
             </p>
             <div className="table-scroll">
@@ -332,9 +376,9 @@ function RoundResultView({
                     <tr key={s.id} className={win ? "up" : "crash"}>
                       <td>#{s.listingSeq}</td>
                       <td>{s.label}</td>
-                      <td className="num">{formatCoins(result.closePrices[s.id])}</td>
+                      <td className="num">{formatYen(result.closePrices[s.id])}</td>
                       <td>{win ? "◎ 正解" : sel ? "△ 同義（後発）" : "✕ 不正解"}</td>
-                      <td className="num strong">{win ? formatCoins(result.settlePrice!) : "0 C ▼暴落"}</td>
+                      <td className="num strong">{win ? formatYen(result.settlePrice!) : "0円 ▼暴落"}</td>
                     </tr>
                   );
                 })}
@@ -345,7 +389,7 @@ function RoundResultView({
         )}
         {mine && (
           <p className={`my-pnl ${mine.pnl > 0 ? "up" : mine.pnl < 0 ? "down" : ""}`}>
-            あなたのラウンド損益 <strong>{mine.pnl === 0 ? "±0 C" : formatCoins(mine.pnl, { sign: true })}</strong>
+            あなたのラウンド損益 <strong>{formatYen(mine.pnl, { sign: true })}</strong>
           </p>
         )}
         <div className="table-scroll">
@@ -367,10 +411,10 @@ function RoundResultView({
                   {p.playerId === result.drawerId && <span className="badge">描画</span>}
                   {p.eliminated && <span className="badge closed">破産</span>}
                 </td>
-                <td className="num">{p.redemption ? `${formatCoins(p.redemption)}（${p.winningQty}株）` : "—"}</td>
-                <td className="num">{p.reward ? formatCoins(p.reward, { sign: true }) : "—"}</td>
-                <td className="num change">{p.pnl === 0 ? "±0 C" : formatCoins(p.pnl, { sign: true })}</td>
-                <td className="num strong">{formatCoins(p.cashAfter)}</td>
+                <td className="num">{p.redemption ? `${formatYen(p.redemption)}（${p.winningQty}株）` : "—"}</td>
+                <td className="num">{p.reward ? formatYen(p.reward, { sign: true }) : "—"}</td>
+                <td className="num change">{formatYen(p.pnl, { sign: true })}</td>
+                <td className="num strong">{formatYen(p.cashAfter)}</td>
               </tr>
             ))}
           </tbody>
@@ -379,32 +423,6 @@ function RoundResultView({
         <p className="fine">次のラウンドまで {seconds} 秒。株価チャートは閉じると確認できます。</p>
       </div>
     </div>
-  );
-}
-
-function Standings({ api, session }: { api: RoomApi; session: Session }) {
-  const room = api.state.room!;
-  const drawerId = room.round?.drawerId;
-  const sorted = [...room.players].sort((a, b) => b.settledCash - a.settledCash);
-  return (
-    <section className="panel" aria-label="参加者">
-      <header className="panel-head">
-        <h2>参加者</h2>
-        <span className="muted">直近の精算後残高</span>
-      </header>
-      <ul className="player-list compact">
-        {sorted.map((p) => (
-          <li key={p.id}>
-            <span className={`conn-dot ${p.connected ? "on" : "off"}`} aria-label={p.connected ? "接続中" : "切断中"} />
-            <span className="name">{p.nickname}</span>
-            {p.id === drawerId && <span className="badge">描画中</span>}
-            {p.id === session.playerId && <span className="badge me">あなた</span>}
-            {p.eliminated && <span className="badge closed">破産</span>}
-            <span className="num">{formatCoins(p.settledCash)}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -425,7 +443,7 @@ function FinalResult({ api, session }: { api: RoomApi; session: Session }) {
                 {r.playerId === session.playerId && <span className="badge me">あなた</span>}
                 {r.eliminated && <span className="badge closed">破産</span>}
               </span>
-              <span className="num strong">{formatCoins(r.cash)}</span>
+              <span className="num strong">{formatYen(r.cash)}</span>
             </li>
           ))}
         </ol>

@@ -2,22 +2,22 @@ import { describe, expect, it } from "vitest";
 import { buyCost, costRemovedOnSell, drawerReward, priceAt, sellProceeds, settlePrice } from "./market";
 import { canonicalLabel, validateLabel } from "./normalize";
 
-const C = 100;
+const YEN = 100;
 
 describe("価格 p(q)", () => {
-  it("初期 10 C、1 株ごとに ±1 C、上限 100 C", () => {
-    expect(priceAt(0)).toBe(10 * C);
-    expect(priceAt(1)).toBe(11 * C);
-    expect(priceAt(90)).toBe(100 * C);
-    expect(priceAt(500)).toBe(100 * C);
-    expect(priceAt(-9)).toBe(1 * C);
-    expect(priceAt(-50)).toBe(1 * C);
+  it("初期 10円、1 株ごとに ±1円、上限 100円", () => {
+    expect(priceAt(0)).toBe(10 * YEN);
+    expect(priceAt(1)).toBe(11 * YEN);
+    expect(priceAt(90)).toBe(100 * YEN);
+    expect(priceAt(500)).toBe(100 * YEN);
+    expect(priceAt(-9)).toBe(1 * YEN);
+    expect(priceAt(-50)).toBe(1 * YEN);
   });
 
-  it("設計書の例：10 C で 5 株購入 60 C、直後に 5 株売却 60 C", () => {
-    expect(buyCost(0, 5)).toBe(60 * C);
-    expect(priceAt(5)).toBe(15 * C);
-    expect(sellProceeds(5, 5)).toBe(60 * C);
+  it("設計書の例：10円で 5 株購入 60円、直後に 5 株売却 60円", () => {
+    expect(buyCost(0, 5)).toBe(60 * YEN);
+    expect(priceAt(5)).toBe(15 * YEN);
+    expect(sellProceeds(5, 5)).toBe(60 * YEN);
   });
 
   it("価格上限付近での往復売買は対称（利益が生じない）", () => {
@@ -31,17 +31,17 @@ describe("価格 p(q)", () => {
 
 describe("精算・報酬", () => {
   it("正解株は閉鎖時株価の 1.5 倍", () => {
-    expect(settlePrice(80 * C)).toBe(120 * C);
-    expect(settlePrice(11 * C)).toBe(1650);
+    expect(settlePrice(80 * YEN)).toBe(120 * YEN);
+    expect(settlePrice(11 * YEN)).toBe(1650);
   });
 
-  it("設計書の例：平均 15 C で 10 株、閉鎖 80 C なら利益 1,050 C", () => {
-    expect(10 * settlePrice(80 * C) - 150 * C).toBe(1050 * C);
+  it("設計書の例：平均 15円で 10 株、閉鎖 80円なら利益 1,050円", () => {
+    expect(10 * settlePrice(80 * YEN) - 150 * YEN).toBe(1050 * YEN);
   });
 
   it("報酬は正の利益合計の 30%（負の利益は 0 として扱う）", () => {
-    expect(drawerReward([1050 * C, 400 * C, 90 * C])).toBe(462 * C);
-    expect(drawerReward([100 * C, -500 * C])).toBe(30 * C);
+    expect(drawerReward([1050 * YEN, 400 * YEN, 90 * YEN])).toBe(462 * YEN);
+    expect(drawerReward([100 * YEN, -500 * YEN])).toBe(30 * YEN);
     expect(drawerReward([])).toBe(0);
     expect(drawerReward([333])).toBe(99); // 切捨て
   });

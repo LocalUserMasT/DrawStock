@@ -1,12 +1,12 @@
 // 設計書 v0.2 第2・3・4章の暫定値。試遊で調整する値はここに集約する。
 
-/** 1 C = 100 単位（4.2節） */
-export const MINOR_PER_COIN = 100;
+/** 1円 = 100 単位（4.2節）。表示単位は円（¥）だが、実際の日本円ではない無償のゲーム内仮想資金 */
+export const MINOR_PER_YEN = 100;
 
 export const RULES = {
   minPlayers: 3,
   maxPlayers: 6,
-  initialCash: 1000 * MINOR_PER_COIN,
+  initialCash: 1000 * MINOR_PER_YEN,
 
   /** 描画時間 60 秒、市場は描画終了 10 秒前に閉鎖 */
   drawMs: 60_000,
@@ -21,13 +21,13 @@ export const RULES = {
   drawerGraceMs: 10_000,
 
   maxInitialStocks: 5,
-  initialPrice: 10 * MINOR_PER_COIN,
-  priceStep: 1 * MINOR_PER_COIN,
-  priceMin: 1 * MINOR_PER_COIN,
-  priceMax: 100 * MINOR_PER_COIN,
+  initialPrice: 10 * MINOR_PER_YEN,
+  priceStep: 1 * MINOR_PER_YEN,
+  priceMin: 1 * MINOR_PER_YEN,
+  priceMax: 100 * MINOR_PER_YEN,
   maxOrderQty: 10,
 
-  listingFee: 5 * MINOR_PER_COIN,
+  listingFee: 5 * MINOR_PER_YEN,
   maxListingBuyQty: 10,
   maxListingsPerPlayer: 3,
   maxStocksPerRound: 15,
@@ -57,11 +57,15 @@ export const RULES = {
 
 export const PROTOCOL_VERSION = 1;
 
-export function formatCoins(minor: number, opts: { sign?: boolean } = {}): string {
+export const CURRENCY_NOTICE = "表示は円ですが、実際の日本円ではない無償のゲーム内仮想資金です。購入・換金・譲渡はできません。";
+
+/** 金額表示（例：1,000円 / 22.5円）。sign 指定時は +／−／±0 を付ける */
+export function formatYen(minor: number, opts: { sign?: boolean } = {}): string {
+  if (opts.sign && minor === 0) return "±0円";
   const sign = minor < 0 ? "−" : opts.sign && minor > 0 ? "+" : "";
   const abs = Math.abs(minor);
-  const whole = Math.floor(abs / MINOR_PER_COIN);
-  const frac = abs % MINOR_PER_COIN;
+  const whole = Math.floor(abs / MINOR_PER_YEN);
+  const frac = abs % MINOR_PER_YEN;
   const body = whole.toLocaleString("ja-JP") + (frac ? "." + String(frac).padStart(2, "0").replace(/0$/, "") : "");
-  return `${sign}${body} C`;
+  return `${sign}${body}円`;
 }
