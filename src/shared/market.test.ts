@@ -1,27 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { buyCost, costRemovedOnSell, drawerReward, priceAt, sellProceeds, settlePrice } from "./market";
 import { canonicalLabel, validateLabel } from "./normalize";
+import { RULES } from "./rules";
 
 const YEN = 100;
 
 describe("価格 p(q)", () => {
-  it("初期 10円、1 株ごとに ±1円、上限 100円", () => {
+  it("初期 10円、1 株ごとに ±10円、上限 100円・下限 1円", () => {
+    expect(RULES.priceStep).toBe(10 * YEN);
     expect(priceAt(0)).toBe(10 * YEN);
-    expect(priceAt(1)).toBe(11 * YEN);
-    expect(priceAt(90)).toBe(100 * YEN);
+    expect(priceAt(1)).toBe(20 * YEN);
+    expect(priceAt(8)).toBe(90 * YEN);
+    expect(priceAt(9)).toBe(100 * YEN);
     expect(priceAt(500)).toBe(100 * YEN);
-    expect(priceAt(-9)).toBe(1 * YEN);
+    expect(priceAt(-1)).toBe(1 * YEN);
     expect(priceAt(-50)).toBe(1 * YEN);
   });
 
-  it("設計書の例：10円で 5 株購入 60円、直後に 5 株売却 60円", () => {
-    expect(buyCost(0, 5)).toBe(60 * YEN);
-    expect(priceAt(5)).toBe(15 * YEN);
-    expect(sellProceeds(5, 5)).toBe(60 * YEN);
+  it("10円で 5 株購入すると 10+20+30+40+50 = 150円、購入後 60円。直後に 5 株売却で 150円", () => {
+    expect(buyCost(0, 5)).toBe(150 * YEN);
+    expect(priceAt(5)).toBe(60 * YEN);
+    expect(sellProceeds(5, 5)).toBe(150 * YEN);
   });
 
   it("価格上限付近での往復売買は対称（利益が生じない）", () => {
-    for (const q of [85, 89, 90, 95, 120]) {
+    for (const q of [0, 5, 8, 9, 15, 120]) {
       for (let k = 1; k <= 10; k++) {
         expect(sellProceeds(q + k, k)).toBe(buyCost(q, k));
       }
