@@ -12,7 +12,7 @@ import type {
   RoundResult,
   ServerMessage,
 } from "../shared/protocol";
-import { PROTOCOL_VERSION, formatYen } from "../shared/rules";
+import { PROTOCOL_VERSION, RULES, formatYen } from "../shared/rules";
 import type { Session } from "./api";
 import { DrawStore } from "./drawStore";
 
@@ -120,7 +120,7 @@ function reducer(s: RoomState, a: Action): RoomState {
     case "market_update":
       return { ...s, market: newerMarket(s.market, m.market) };
     case "market_closed":
-      return pushNotice(s, "info", "市場が閉鎖されました。残り10秒は描画のみです");
+      return pushNotice(s, "info", `市場が閉鎖されました。残り${RULES.marketCloseBeforeEndMs / 1000}秒は描画のみです`);
     case "balance_update":
       return { ...s, me: m.me };
     case "leaderboard_update": {

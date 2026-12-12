@@ -1,6 +1,7 @@
 // ゲーム進行・市場・判定・精算の純粋なロジック（9.1節の状態遷移）。
 // 通信・永続化は持たず、時刻と乱数は外から渡す。送信すべきメッセージは outbox に積む。
 import { buyCost, costRemovedOnSell, drawerReward, priceAt, sellProceeds, settlePrice } from "../shared/market";
+import { dobonReason, dobonRedistribution, settleUnit, taxRedistribution } from "../shared/settlement";
 import { canonicalLabel, displayLabel, validateLabel } from "../shared/normalize";
 import { computeAccount, rankBy } from "../shared/pnl";
 import type {
@@ -17,10 +18,14 @@ import type {
   PlayerPublic,
   PricePoint,
   RankingEntry,
+  Redistribution,
   RoomPublic,
   RoundPublic,
   RoundResult,
+  RoundResultPlayer,
   ServerPayload,
+  SettlementLine,
+  StockKind,
   StockPublic,
 } from "../shared/protocol";
 import { RULES } from "../shared/rules";
@@ -48,6 +53,10 @@ export interface StockState {
   listedAt: number;
   listedBy: string;
   initial: boolean;
+  /** 初期株価（初期銘柄 20円・新規上場 50円）。旧データは未設定なので RULES.initialPrice とみなす */
+  basePrice?: number;
+  /** 購入解禁時刻（新規上場から 3 秒後。初期銘柄は描画開始時刻） */
+  tradableAt?: number;
   /** 純発行株数 q（全保有株数の合計） */
   q: number;
   closePrice: number | null;
@@ -71,10 +80,14 @@ export interface RoundState {
   drawDeadline: number | null;
   judgeDeadline: number | null;
   resultDeadline: number | null;
+  /** ラウンド結果で「確認完了」を押したプレイヤーID */
+  resultAcks?: string[];
   drawerGraceDeadline: number | null;
   stocks: StockState[];
   nextListingSeq: number;
   holdings: Record<string, Record<string, HoldingState>>;
+  /** playerId → stockId → ラウンド中の最大同時保有株数（ドボン判定用。売却で減らさない） */
+  maxHeld?: Record<string, Record<string, number>>;
   listingsBy: Record<string, number>;
   marketVersion: number;
   startCash: Record<string, number>;
@@ -87,6 +100,8 @@ export interface RoundAccount {
   realizedByStock: Record<string, number>;
   listingFees: number;
   drawerReward: number;
+  dobonPenalty?: number;
+  dobonBonus?: number;
 }
 
 export interface GameState {
@@ -102,6 +117,8 @@ export interface GameState {
   usedPromptIds: string[];
   round: RoundState | null;
   lastResult: RoundResult | null;
+  /** 直近の累進課税・資産再分配の結果 */
+  redistribution?: Redistribution | null;
   ranking: RankingEntry[] | null;
   /** `${playerId}:${orderId}` → 結果。同じ注文 ID の再送には同じ結果を返す */
   orders: Record<string, OrderResult>;
@@ -134,6 +151,12 @@ const ALL: Target = { kind: "all" };
 const only = (playerId: string): Target => ({ kind: "only", playerId });
 
 const ACTIVE_PHASES: Phase[] = ["PREPARING", "ACTIVE", "DRAW_ONLY", "JUDGING"];
+
+const basePriceOf = (st: StockState) => st.basePrice ?? RULES.initialPrice;
+/** 銘柄の現在値 */
+const priceOf = (st: StockState) => priceAt(st.q, basePriceOf(st));
+/** 市場閉鎖時の価格（閉鎖前なら現在値） */
+const closeOf = (st: StockState) => st.closePrice ?? priceOf(st);
 
 export class Game {
   outbox: Outgoing[] = [];
@@ -235,6 +258,8 @@ export class Game {
     }
     this.touch(now);
     this.broadcastRoom();
+    // 未確認の人が切断した結果、接続中の全員が確認済みになったら次へ
+    if (!connected) this.advanceIfAllAcked(now);
   }
 
   private removePlayer(playerId: string, now: number) {
@@ -272,8 +297,10 @@ export class Game {
           return this.order(p, msg.orderId, now, () => this.trade(p, msg, now));
         case "create_stock":
           return this.order(p, msg.orderId, now, () => this.createStock(p, msg, now));
+        case "result_ack":
+          return this.ackResult(p, msg.roundId, now);
         case "submit_judgment":
-          return this.submitJudgment(p, msg.roundId, msg.selectedStockIds, now);
+          return this.submitJudgment(p, msg.roundId, msg.selectedStockIds, msg.dobonStockId ?? null, now);
         case "sync_request":
           return this.send(only(p.id), this.snapshotFor(p.id, msg.lastDrawSeq));
         case "kick":
@@ -345,6 +372,7 @@ export class Game {
     s.turnIndex = -1;
     s.roundCounter = 0;
     s.lastResult = null;
+    s.redistribution = null;
     s.ranking = null;
     this.nextRound(now);
   }
@@ -364,6 +392,8 @@ export class Game {
       idx++;
     }
     if (idx >= s.drawOrder.length) return this.finish(now);
+    // 第 2 ラウンド以降の開始時：累進課税・資産再分配（最終ラウンド終了後は上で finish 済みなので行わない）
+    if (s.roundCounter >= 1) this.applyTax(s.roundCounter + 1, now);
     s.turnIndex = idx;
     s.roundCounter++;
     const drawerId = s.drawOrder[idx];
@@ -387,6 +417,7 @@ export class Game {
       stocks: [],
       nextListingSeq: 1,
       holdings: {},
+      maxHeld: {},
       listingsBy: {},
       marketVersion: 0,
       startCash,
@@ -398,6 +429,9 @@ export class Game {
     this.touch(now);
     this.broadcastRoom();
     this.send(only(drawerId), { type: "private_prompt", roundId: s.round.roundId, prompt: prompt.answer });
+    if (s.redistribution && s.redistribution.roundNumber === s.round.number) {
+      this.send(ALL, { type: "redistribution", result: s.redistribution });
+    }
     this.broadcastMarket();
     for (const pl of s.players) this.send(only(pl.id), { type: "balance_update", me: this.meView(pl.id) });
     this.broadcastLeaderboard();
@@ -444,6 +478,8 @@ export class Game {
         listedAt: now,
         listedBy: p.id,
         initial: true,
+        basePrice: RULES.initialPrice,
+        tradableAt: 0,
         q: 0,
         closePrice: null,
         history: [],
@@ -460,7 +496,8 @@ export class Game {
     r.drawDeadline = now + RULES.drawMs;
     for (const st of r.stocks) {
       st.listedAt = now;
-      st.history = [[0, priceAt(st.q)]];
+      st.tradableAt = now; // 初期銘柄には購入待機時間を適用しない
+      st.history = [[0, priceOf(st)]];
     }
     r.marketVersion++;
     this.state.status = "ACTIVE";
@@ -474,7 +511,7 @@ export class Game {
     const r = this.state.round!;
     const closePrices: Record<string, number> = {};
     for (const st of r.stocks) {
-      st.closePrice = priceAt(st.q);
+      st.closePrice = priceOf(st);
       closePrices[st.id] = st.closePrice;
     }
     r.marketVersion++;
@@ -493,7 +530,7 @@ export class Game {
     this.touch(now);
     if (r.stocks.length === 0) {
       // 銘柄がなければ判定の余地はない：正解なしで精算
-      return this.settle([], null, now);
+      return this.settle([], null, null, now);
     }
     this.broadcastRoom();
     this.send(only(r.drawerId), {
@@ -508,10 +545,10 @@ export class Game {
     const r = this.state.round!;
     return [...r.stocks]
       .sort((a, b) => a.listingSeq - b.listingSeq)
-      .map((s) => ({ id: s.id, label: s.label, listingSeq: s.listingSeq }));
+      .map((s) => ({ id: s.id, label: s.label, listingSeq: s.listingSeq, initial: s.initial }));
   }
 
-  private submitJudgment(p: PlayerState, roundId: unknown, ids: unknown, now: number) {
+  private submitJudgment(p: PlayerState, roundId: unknown, ids: unknown, dobonId: unknown, now: number) {
     const r = this.requireRound(roundId);
     if (this.state.status !== "JUDGING") throw new GameError("WRONG_PHASE", "判定中ではありません");
     if (r.drawerId !== p.id) throw new GameError("FORBIDDEN", "描画担当者のみ判定できます");
@@ -522,38 +559,92 @@ export class Game {
       if (!st) throw new GameError("UNKNOWN_STOCK", "当該ラウンドの銘柄ではありません");
       if (!selected.includes(st)) selected.push(st);
     }
+    // ドボン銘柄：最大 1 銘柄。正解候補（後発同義語を含む）以外ならどれでも選べる（初期銘柄も可）
+    let dobon: StockState | null = null;
+    if (dobonId !== null) {
+      if (typeof dobonId !== "string") throw new GameError("INVALID_INPUT", "ドボン銘柄が不正です");
+      const st = r.stocks.find((s) => s.id === dobonId);
+      if (!st) throw new GameError("UNKNOWN_STOCK", "当該ラウンドの銘柄ではありません");
+      if (selected.includes(st)) throw new GameError("INVALID_INPUT", "正解候補に選んだ銘柄はドボンに選べません");
+      dobon = st;
+    }
     // 選択集合のうち最小の listing_seq を持つ銘柄だけを正解とする
     const winner = selected.reduce<StockState | null>((w, s) => (!w || s.listingSeq < w.listingSeq ? s : w), null);
     const orderedIds = [...selected].sort((a, b) => a.listingSeq - b.listingSeq).map((s) => s.id);
-    this.settle(orderedIds, winner, now);
+    this.settle(orderedIds, winner, dobon, now);
   }
 
-  private settle(selectedIds: string[], winner: StockState | null, now: number) {
+  /**
+   * 7.4節の精算：株式精算 → ドボンペナルティ・再分配（一括）→ 描画報酬。
+   * settledAt で二重実行を防ぐ。全員の金額を先に計算してから一括で反映する。
+   */
+  private settle(selectedIds: string[], winner: StockState | null, dobon: StockState | null, now: number) {
     const s = this.state;
     const r = s.round!;
     if (r.settledAt !== null) return; // 二重精算防止
     s.status = "SETTLING";
-    const winnerClose = winner ? (winner.closePrice ?? priceAt(winner.q)) : null;
-    const sp = winnerClose !== null ? settlePrice(winnerClose) : null;
+
+    // ---- 1. 株式精算：正解 1.5 倍、それ以外（不正解・後発同義語・ドボン）1.0 倍 ----
+    const kinds: Record<string, StockKind> = {};
+    const units: Record<string, number> = {};
+    for (const st of r.stocks) {
+      const kind: StockKind =
+        winner && st.id === winner.id ? "correct" : dobon && st.id === dobon.id ? "dobon" : selectedIds.includes(st.id) ? "synonym" : "incorrect";
+      kinds[st.id] = kind;
+      units[st.id] = settleUnit(closeOf(st), kind);
+    }
+    const lines: Record<string, SettlementLine[]> = {};
     const redemption: Record<string, number> = {};
     const winningQty: Record<string, number> = {};
     for (const pl of s.players) {
-      // 確定損益：精算受取額 − 残存取得原価（不正解株は受取 0）
+      const mine: SettlementLine[] = [];
       for (const [stockId, hold] of Object.entries(r.holdings[pl.id] ?? {})) {
-        const paid = winner && stockId === winner.id && sp !== null ? hold.qty * sp : 0;
-        this.addRealized(pl.id, stockId, paid - hold.cost);
+        const unit = units[stockId] ?? 0;
+        const amount = hold.qty * unit;
+        mine.push({ stockId, qty: hold.qty, unit, amount });
+        // 確定損益：精算受取額 − 残存取得原価
+        this.addRealized(pl.id, stockId, amount - hold.cost);
+        if (winner && stockId === winner.id) winningQty[pl.id] = hold.qty;
       }
-      const h = winner ? r.holdings[pl.id]?.[winner.id] : undefined;
-      if (h && h.qty > 0 && sp !== null) {
-        const amount = h.qty * sp;
-        redemption[pl.id] = amount;
-        winningQty[pl.id] = h.qty;
-        pl.cash += amount;
-      }
+      const total = mine.reduce((sum, l) => sum + l.amount, 0);
+      lines[pl.id] = mine;
+      redemption[pl.id] = total;
+      pl.cash += total;
     }
-    // 保有株はすべて精算して数量 0 に（不正解株は 0円）
+    // 保有株はすべて精算して数量 0 に（最大同時保有株数はドボン判定まで r.maxHeld に残る）
     r.holdings = {};
-    // 描画順はラウンド番号（実際に描いた順。1 始まり）
+
+    // ---- 2. ドボンペナルティと再分配（通常精算後・描画報酬付与前の資産を基準に一括計算） ----
+    const assetBefore: Record<string, number> = {};
+    for (const pl of s.players) assetBefore[pl.id] = pl.cash;
+    const reasons: Record<string, RoundResultPlayer["dobonReason"]> = {};
+    let dobonSummary: RoundResult["dobon"] = null;
+    const penalties: Record<string, number> = {};
+    const bonuses: Record<string, number> = {};
+    if (dobon) {
+      const inputs = s.players.map((pl) => {
+        // 初期銘柄は描画担当が設定したものなので「上場者」へのペナルティはなし（10 株以上の保有者のみ）
+        const reason = dobonReason(!dobon.initial && dobon.listedBy === pl.id, r.maxHeld?.[pl.id]?.[dobon.id] ?? 0);
+        reasons[pl.id] = reason;
+        return { asset: pl.cash, reason };
+      });
+      const out = dobonRedistribution(inputs);
+      s.players.forEach((pl, i) => {
+        penalties[pl.id] = out.penalties[i];
+        bonuses[pl.id] = out.bonuses[i];
+      });
+      for (const pl of s.players) {
+        pl.cash = pl.cash - penalties[pl.id] + bonuses[pl.id];
+        const acc = this.account(pl.id);
+        acc.dobonPenalty = (acc.dobonPenalty ?? 0) + penalties[pl.id];
+        acc.dobonBonus = (acc.dobonBonus ?? 0) + bonuses[pl.id];
+      }
+      dobonSummary = { average: out.average, collected: out.collected, distributed: out.distributed };
+    }
+
+    // ---- 3. 描画報酬（既存仕様：正解株の終値 × 株数。描画順はラウンド番号） ----
+    const winnerClose = winner ? closeOf(winner) : null;
+    const sp = winnerClose !== null ? settlePrice(winnerClose) : null;
     const reward = drawerReward(r.number, winnerClose);
     const drawer = this.player(r.drawerId);
     if (drawer) {
@@ -561,7 +652,24 @@ export class Game {
       this.account(drawer.id).drawerReward += reward;
     }
     r.settledAt = now;
-    this.state.lastResult = this.buildResult(null, selectedIds, winner, sp, redemption, winningQty, reward, now);
+    this.state.lastResult = this.buildResult({
+      aborted: null,
+      selectedIds,
+      winner,
+      dobon,
+      sp,
+      kinds,
+      units,
+      redemption,
+      lines,
+      winningQty,
+      assetBefore,
+      reasons,
+      penalties,
+      bonuses,
+      dobonSummary,
+      reward,
+    });
     this.send(ALL, {
       type: "judgment_result",
       roundId: r.roundId,
@@ -582,58 +690,133 @@ export class Game {
     }
     r.holdings = {};
     r.accounts = {};
+    r.maxHeld = {};
     if (r.marketDeadline !== null && r.stocks.every((st) => st.closePrice === null)) {
-      for (const st of r.stocks) st.closePrice = priceAt(st.q);
+      for (const st of r.stocks) st.closePrice = priceOf(st);
     }
     r.settledAt = now;
-    s.lastResult = this.buildResult(reason, [], null, null, {}, {}, 0, now);
+    s.lastResult = this.buildResult({ aborted: reason });
     this.enterResult(now);
   }
 
-  private buildResult(
-    aborted: RoundResult["aborted"],
-    selectedIds: string[],
-    winner: StockState | null,
-    sp: number | null,
-    redemption: Record<string, number>,
-    winningQty: Record<string, number>,
-    reward: number,
-    now: number,
-  ): RoundResult {
+  private buildResult(x: {
+    aborted: RoundResult["aborted"];
+    selectedIds?: string[];
+    winner?: StockState | null;
+    dobon?: StockState | null;
+    sp?: number | null;
+    kinds?: Record<string, StockKind>;
+    units?: Record<string, number>;
+    redemption?: Record<string, number>;
+    lines?: Record<string, SettlementLine[]>;
+    winningQty?: Record<string, number>;
+    assetBefore?: Record<string, number>;
+    reasons?: Record<string, RoundResultPlayer["dobonReason"]>;
+    penalties?: Record<string, number>;
+    bonuses?: Record<string, number>;
+    dobonSummary?: RoundResult["dobon"];
+    reward?: number;
+  }): RoundResult {
     const s = this.state;
     const r = s.round!;
     const closePrices: Record<string, number> = {};
-    for (const st of r.stocks) closePrices[st.id] = st.closePrice ?? priceAt(st.q);
+    for (const st of r.stocks) closePrices[st.id] = closeOf(st);
     for (const pl of s.players) {
-      if (!pl.eliminated && pl.cash <= 0) {
+      // 破産：精算後に現金 0 なら次ラウンド以降プレイ不可（観戦のみ）。
+      // 再分配で現金を受け取った破産者は復帰する
+      if (pl.cash <= 0) {
         pl.cash = 0;
-        pl.eliminated = true; // 破産：次ラウンド以降プレイ不可（観戦のみ）
+        pl.eliminated = true;
+      } else if (pl.eliminated) {
+        pl.eliminated = false;
       }
       pl.settledCash = pl.cash;
     }
-    void now;
     return {
       roundId: r.roundId,
       number: r.number,
       drawerId: r.drawerId,
       prompt: r.prompt,
-      aborted,
-      selectedStockIds: selectedIds,
-      winningStockId: winner?.id ?? null,
-      settlePrice: sp,
+      aborted: x.aborted,
+      selectedStockIds: x.selectedIds ?? [],
+      winningStockId: x.winner?.id ?? null,
+      dobonStockId: x.dobon?.id ?? null,
+      settlePrice: x.sp ?? null,
       closePrices,
+      stockKinds: x.kinds ?? {},
+      settleUnits: x.units ?? {},
+      dobon: x.dobonSummary ?? null,
       stocks: this.judgmentStocks(),
       players: s.players.map((pl) => ({
         playerId: pl.id,
         nickname: pl.nickname,
-        redemption: redemption[pl.id] ?? 0,
-        reward: pl.id === r.drawerId ? reward : 0,
+        redemption: x.redemption?.[pl.id] ?? 0,
+        settlements: x.lines?.[pl.id] ?? [],
+        assetBeforeDobon: x.assetBefore?.[pl.id] ?? pl.cash,
+        dobonReason: x.reasons?.[pl.id] ?? null,
+        dobonPenalty: x.penalties?.[pl.id] ?? 0,
+        dobonBonus: x.bonuses?.[pl.id] ?? 0,
+        reward: pl.id === r.drawerId ? (x.reward ?? 0) : 0,
         pnl: pl.cash - (r.startCash[pl.id] ?? pl.cash),
         cashAfter: pl.cash,
         eliminated: pl.eliminated,
-        winningQty: winningQty[pl.id] ?? 0,
+        winningQty: x.winningQty?.[pl.id] ?? 0,
       })),
     };
+  }
+
+  /**
+   * 4章：累進課税・資産再分配。第 2 ラウンド以降の開始時に 1 回だけ、前ラウンドの精算・ドボン・報酬がすべて
+   * 終わった後の資産（現金）を同一スナップショットとして使い、全員分を計算してから一括で反映する。
+   */
+  private applyTax(roundNumber: number, now: number) {
+    const s = this.state;
+    if (s.redistribution?.roundNumber === roundNumber) return; // 二重課税防止
+    const assets = s.players.map((pl) => pl.cash);
+    const out = taxRedistribution(assets);
+    const result: Redistribution = {
+      roundNumber,
+      average: out.average,
+      plannedTotal: out.plannedTotal,
+      collected: out.collected,
+      players: s.players.map((pl, i) => ({
+        playerId: pl.id,
+        nickname: pl.nickname,
+        before: assets[i],
+        tax: out.taxes[i],
+        bonus: out.bonuses[i],
+        after: assets[i] - out.taxes[i] + out.bonuses[i],
+      })),
+    };
+    s.players.forEach((pl, i) => {
+      pl.cash = result.players[i].after;
+      pl.settledCash = pl.cash;
+      // 再分配で現金を受け取った破産者は復帰する
+      if (pl.eliminated && pl.cash > 0) pl.eliminated = false;
+    });
+    s.redistribution = result;
+    this.touch(now);
+  }
+
+  /** ラウンド結果の「確認完了」。接続中の全員が押したら 60 秒を待たずに次のラウンドへ */
+  private ackResult(p: PlayerState, roundId: unknown, now: number) {
+    const r = this.requireRound(roundId);
+    if (this.state.status !== "ROUND_RESULT") throw new GameError("WRONG_PHASE", "結果表示中ではありません");
+    r.resultAcks ??= [];
+    if (r.resultAcks.includes(p.id)) return; // 連打・再送は無視
+    r.resultAcks.push(p.id);
+    this.touch(now);
+    this.broadcastRoom();
+    this.advanceIfAllAcked(now);
+  }
+
+  private advanceIfAllAcked(now: number) {
+    const s = this.state;
+    const r = s.round;
+    if (s.status !== "ROUND_RESULT" || !r) return;
+    const acks = r.resultAcks ?? [];
+    const waiting = s.players.filter((pl) => pl.connected && !acks.includes(pl.id));
+    if (acks.length > 0 && waiting.length === 0) this.nextRound(now);
   }
 
   private enterResult(now: number) {
@@ -641,6 +824,7 @@ export class Game {
     const r = s.round!;
     s.status = "ROUND_RESULT";
     r.resultDeadline = now + RULES.resultMs;
+    r.resultAcks = [];
     r.drawerGraceDeadline = null;
     r.marketVersion++;
     this.touch(now);
@@ -684,6 +868,7 @@ export class Game {
     s.status = "LOBBY";
     s.round = null;
     s.lastResult = null;
+    s.redistribution = null;
     s.ranking = null;
     s.drawOrder = [];
     s.turnIndex = -1;
@@ -807,22 +992,25 @@ export class Game {
     const st = r.stocks.find((s) => s.id === msg.stockId);
     if (!st) throw new GameError("UNKNOWN_STOCK", "銘柄が見つかりません");
     if (!isIntIn(msg.qty, 1, RULES.maxOrderQty)) throw new GameError("INVALID_INPUT", `数量は1〜${RULES.maxOrderQty}株です`);
-    if (!isIntIn(msg.limitTotal, 0, Number.MAX_SAFE_INTEGER)) throw new GameError("INVALID_INPUT", "許容金額が不正です");
     if (msg.side !== "buy" && msg.side !== "sell") throw new GameError("INVALID_INPUT", "売買方向が不正です");
     const h: HoldingState = { ...(r.holdings[p.id]?.[st.id] ?? { qty: 0, cost: 0 }) };
+    const base = basePriceOf(st);
     let amount: number;
     if (msg.side === "buy") {
-      amount = buyCost(st.q, msg.qty);
-      if (amount > msg.limitTotal) throw new GameError("PRICE_MOVED", "価格が変動し、許容金額を超えました");
+      // 新規上場から 3 秒間は上場者を含め全員購入不可（サーバー時刻で検証。予約注文にはしない）
+      if (now < (st.tradableAt ?? 0)) throw new GameError("NOT_YET_TRADABLE", "この銘柄はまだ購入できません");
+      amount = buyCost(st.q, msg.qty, base);
       if (amount > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
       p.cash -= amount;
       h.qty += msg.qty;
       h.cost += amount;
       st.q += msg.qty;
+      // ドボン判定用：最大同時保有株数（売却では減らさない。0 株になっても記録は残す）
+      const mh = ((r.maxHeld ??= {})[p.id] ??= {});
+      mh[st.id] = Math.max(mh[st.id] ?? 0, h.qty);
     } else {
       if (h.qty < msg.qty) throw new GameError("INSUFFICIENT_SHARES", "保有株数が不足しています");
-      amount = sellProceeds(st.q, msg.qty);
-      if (amount < msg.limitTotal) throw new GameError("PRICE_MOVED", "価格が変動し、受取額が許容額を下回りました");
+      amount = sellProceeds(st.q, msg.qty, base);
       p.cash += amount;
       const removed = costRemovedOnSell(h.qty, h.cost, msg.qty);
       this.addRealized(p.id, st.id, amount - removed);
@@ -839,12 +1027,14 @@ export class Game {
 
   private createStock(p: PlayerState, msg: Extract<ClientMessage, { type: "create_stock" }>, now: number): OrderResult {
     const r = this.requireTrading(p, msg.roundId, now);
+    // 市場閉鎖まで購入待機時間（3 秒）以下なら上場できない
+    if (r.marketDeadline! - now <= RULES.listingCooldownMs) {
+      throw new GameError("ROUND_CLOSED", `市場閉鎖まで${RULES.listingCooldownMs / 1000}秒を切ったため上場できません`);
+    }
     const problem = validateLabel(msg.label, RULES.maxLabelLength);
     if (problem) throw new GameError("INVALID_INPUT", labelProblemMessage(problem));
-    if (!isIntIn(msg.qty, 0, RULES.maxListingBuyQty)) {
-      throw new GameError("INVALID_INPUT", `同時購入は0〜${RULES.maxListingBuyQty}株です`);
-    }
-    if (!isIntIn(msg.limitTotal, 0, Number.MAX_SAFE_INTEGER)) throw new GameError("INVALID_INPUT", "許容金額が不正です");
+    // 上場と同時の購入は廃止
+    if (msg.qty !== undefined && msg.qty !== 0) throw new GameError("INVALID_INPUT", "上場と同時に購入することはできません");
     const label = displayLabel(msg.label);
     const canonical = canonicalLabel(label);
     const existing = r.stocks.find((s) => s.canonical === canonical);
@@ -861,11 +1051,9 @@ export class Game {
     if (now - p.lastListingAt < RULES.listingIntervalMs) {
       throw new GameError("RATE_LIMIT", "上場の間隔が短すぎます");
     }
-    const cost = buyCost(0, msg.qty);
-    const total = RULES.listingFee + cost;
-    if (total > msg.limitTotal) throw new GameError("PRICE_MOVED", "許容金額を超えています");
-    if (total > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
-    // ここから先は失敗しない：上場・手数料・購入・価格更新を一括で確定
+    const fee = RULES.listingFee;
+    if (fee > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
+    // ここから先は失敗しない：上場と手数料徴収を一括で確定。保有 0 株・初期株価 50円で登録
     const st: StockState = {
       id: this.deps.newId(),
       label,
@@ -874,37 +1062,42 @@ export class Game {
       listedAt: now,
       listedBy: p.id,
       initial: false,
+      basePrice: RULES.listedInitialPrice,
+      tradableAt: now + RULES.listingCooldownMs,
       q: 0,
       closePrice: null,
-      history: [[now - r.startedAt!, priceAt(0)]],
+      history: [[now - r.startedAt!, RULES.listedInitialPrice]],
     };
     r.stocks.push(st);
     r.listingsBy[p.id] = (r.listingsBy[p.id] ?? 0) + 1;
     p.lastListingAt = now;
-    p.cash -= total;
-    this.account(p.id).listingFees += RULES.listingFee;
-    if (msg.qty > 0) {
-      const holdings = (r.holdings[p.id] ??= {});
-      holdings[st.id] = { qty: msg.qty, cost };
-      st.q = msg.qty;
-      this.recordPrice(r, st, now);
-    } else {
-      r.marketVersion++;
-    }
+    p.cash -= fee;
+    this.account(p.id).listingFees += fee;
+    r.marketVersion++;
+    // 上場通知（購入待機の開始時に全員へ）
+    this.send(ALL, {
+      type: "stock_listed",
+      roundId: r.roundId,
+      stockId: st.id,
+      label: st.label,
+      initialPrice: RULES.listedInitialPrice,
+      listedAt: st.listedAt,
+      tradableAt: st.tradableAt!,
+    });
     return {
       orderId: msg.orderId,
       ok: true,
       kind: "listing",
       side: "buy",
       stockId: st.id,
-      qty: msg.qty,
-      amount: cost,
-      fee: RULES.listingFee,
+      qty: 0,
+      amount: 0,
+      fee,
     };
   }
 
   private recordPrice(r: RoundState, st: StockState, now: number) {
-    st.history.push([now - r.startedAt!, priceAt(st.q)]);
+    st.history.push([now - r.startedAt!, priceOf(st)]);
     r.marketVersion++;
   }
 
@@ -981,6 +1174,7 @@ export class Game {
       drawDeadline: r.drawDeadline,
       judgeDeadline: r.judgeDeadline,
       resultDeadline: r.resultDeadline,
+      resultAcks: [...(r.resultAcks ?? [])],
     };
   }
 
@@ -1020,8 +1214,10 @@ export class Game {
         listedAt: st.listedAt,
         listedByName: this.player(st.listedBy)?.nickname ?? "?",
         initial: st.initial,
+        basePrice: basePriceOf(st),
+        tradableAt: st.tradableAt ?? 0,
         netShares: st.q,
-        price: priceAt(st.q),
+        price: priceOf(st),
         closePrice: st.closePrice,
         history: st.history,
       }));
@@ -1046,6 +1242,9 @@ export class Game {
       realizedByStock: { ...(r?.accounts?.[playerId]?.realizedByStock ?? {}) },
       listingFees: r?.accounts?.[playerId]?.listingFees ?? 0,
       drawerReward: r?.accounts?.[playerId]?.drawerReward ?? 0,
+      dobonPenalty: r?.accounts?.[playerId]?.dobonPenalty ?? 0,
+      dobonBonus: r?.accounts?.[playerId]?.dobonBonus ?? 0,
+      maxHeld: { ...(r?.maxHeld?.[playerId] ?? {}) },
       marketVersion: r?.marketVersion ?? 0,
     };
   }
@@ -1066,6 +1265,7 @@ export class Game {
           ? { roundId: r!.roundId, stocks: this.judgmentStocks(), deadline: r!.judgeDeadline! }
           : null,
       lastResult: s.status === "ROUND_RESULT" || s.status === "FINISHED" ? s.lastResult : null,
+      redistribution: s.redistribution ?? null,
       ranking: s.ranking,
       leaderboard: this.leaderboardVisibleTo(playerId) ? this.leaderboard() : null,
       draws: this.drawLog.filter((d) => d.drawSeq > afterDrawSeq),
@@ -1088,7 +1288,7 @@ export class Game {
     const s = this.state;
     const r = s.round;
     const prices: Record<string, number> = {};
-    for (const st of r?.stocks ?? []) prices[st.id] = st.closePrice ?? priceAt(st.q);
+    for (const st of r?.stocks ?? []) prices[st.id] = closeOf(st);
     const rows = s.players.map((p) => {
       const me = this.meView(p.id);
       const acc = computeAccount(me, prices);
