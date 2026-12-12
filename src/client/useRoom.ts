@@ -140,6 +140,8 @@ function reducer(s: RoomState, a: Action): RoomState {
       if (s.listedSeen.includes(m.stockId)) return s;
       const seen = { ...s, listedSeen: [...s.listedSeen.slice(-30), m.stockId] };
       if (m.listedBy === s.me?.playerId) return seen;
+      // 描画担当には通知しない（サーバーも送らないが、念のため）
+      if (s.room?.round?.drawerId === s.me?.playerId) return seen;
       const wait = Math.max(0, Math.round((m.tradableAt - m.listedAt) / 1000));
       return pushNotice(seen, "listing", `新規上場！「${m.label}」 初期株価 ${formatYen(m.initialPrice)}・購入開始まで ${wait}秒`, m.stockId);
     }
