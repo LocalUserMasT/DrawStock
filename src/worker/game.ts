@@ -533,8 +533,8 @@ export class Game {
     const r = s.round!;
     if (r.settledAt !== null) return; // 二重精算防止
     s.status = "SETTLING";
-    const sp = winner ? settlePrice(winner.closePrice ?? priceAt(winner.q)) : null;
-    const gains: number[] = [];
+    const winnerClose = winner ? (winner.closePrice ?? priceAt(winner.q)) : null;
+    const sp = winnerClose !== null ? settlePrice(winnerClose) : null;
     const redemption: Record<string, number> = {};
     const winningQty: Record<string, number> = {};
     for (const pl of s.players) {
@@ -548,13 +548,13 @@ export class Game {
         const amount = h.qty * sp;
         redemption[pl.id] = amount;
         winningQty[pl.id] = h.qty;
-        gains.push(amount - h.cost);
         pl.cash += amount;
       }
     }
     // 保有株はすべて精算して数量 0 に（不正解株は 0円）
     r.holdings = {};
-    const reward = drawerReward(gains);
+    // 描画順はラウンド番号（実際に描いた順。1 始まり）
+    const reward = drawerReward(r.number, winnerClose);
     const drawer = this.player(r.drawerId);
     if (drawer) {
       drawer.cash += reward;

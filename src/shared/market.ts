@@ -1,10 +1,10 @@
 // 4.1節：独立価格市場。内部の純発行株数 q から価格 p(q) を決める。
 import { RULES } from "./rules";
 
-/** p(q) = min(100, max(1, 10 + 10q)) 円（変動幅は RULES.priceStep。minor 単位で返す） */
+/** p(q) = max(1, 20 + 10q) 円（上限なし。初値は RULES.initialPrice、変動幅は RULES.priceStep。minor 単位で返す） */
 export function priceAt(q: number): number {
   const p = RULES.initialPrice + q * RULES.priceStep;
-  return Math.min(RULES.priceMax, Math.max(RULES.priceMin, p));
+  return Math.max(RULES.priceMin, p);
 }
 
 /** 購入 k 株の費用 Σ[j=0..k−1] p(q+j) */
@@ -26,10 +26,15 @@ export function settlePrice(closePrice: number): number {
   return Math.floor((closePrice * RULES.settleNumerator) / RULES.settleDenominator);
 }
 
-/** 描画報酬 R = 0.3 × Σ max(0, G_i)（切捨て） */
-export function drawerReward(gains: number[]): number {
-  const sum = gains.reduce((s, g) => s + Math.max(0, g), 0);
-  return Math.floor((sum * RULES.rewardNumerator) / RULES.rewardDenominator);
+/** 描画順 turn（1 始まり）の描画担当が受け取る株数：4, 5, 6, … */
+export function drawerRewardShares(turn: number): number {
+  return RULES.rewardBaseShares + (turn - 1) * RULES.rewardSharesPerTurn;
+}
+
+/** 描画報酬 R = 正解株の終値 × 株数。正解なし（closePrice が null）なら 0 */
+export function drawerReward(turn: number, closePrice: number | null): number {
+  if (closePrice === null) return 0;
+  return closePrice * drawerRewardShares(turn);
 }
 
 /** 平均取得原価方式で k 株売却したときに取り除く原価。全株売却なら残差ごと取り除く */
