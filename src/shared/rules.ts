@@ -21,14 +21,16 @@ export const RULES = {
   drawerGraceMs: 10_000,
 
   maxInitialStocks: 5,
-  initialPrice: 10 * MINOR_PER_YEN,
+  /** 初期株価（v0.3 の 10円から 20円へ変更） */
+  initialPrice: 20 * MINOR_PER_YEN,
   /** 1 株の売買ごとの価格変動幅（v0.3 の 1円から 10円へ変更） */
   priceStep: 10 * MINOR_PER_YEN,
+  /** 下限のみ。上限は撤廃した */
   priceMin: 1 * MINOR_PER_YEN,
-  priceMax: 100 * MINOR_PER_YEN,
   maxOrderQty: 10,
 
-  listingFee: 5 * MINOR_PER_YEN,
+  /** 上場手数料（v0.3 の 5円から 30円へ変更） */
+  listingFee: 30 * MINOR_PER_YEN,
   maxListingBuyQty: 10,
   maxListingsPerPlayer: 3,
   maxStocksPerRound: 15,
@@ -38,9 +40,12 @@ export const RULES = {
   /** 正解株は閉鎖時株価の 1.5 倍（分子/分母で整数演算） */
   settleNumerator: 3,
   settleDenominator: 2,
-  /** 描画報酬は正解株の利益合計の 30% */
-  rewardNumerator: 3,
-  rewardDenominator: 10,
+  /**
+   * 描画報酬（正解ありのときのみ）＝ 正解株の終値 × 株数。
+   * 株数は 1 人目の描画担当が 4 株分、描画順が 1 人遅くなるごとに +1 株分。
+   */
+  rewardBaseShares: 4,
+  rewardSharesPerTurn: 1,
 
   maxNicknameLength: 12,
 

@@ -149,7 +149,7 @@ describe("1 ラウンドの流れ", () => {
     h.start(["スマホ", "ケーキ"]);
   });
 
-  it("初期銘柄は 10円・登録順に上場、市場は 110 秒で閉鎖、描画は 120 秒まで", () => {
+  it("初期銘柄は 20円・登録順に上場、市場は 110 秒で閉鎖、描画は 120 秒まで", () => {
     expect(CLOSE).toBe(110_000);
     expect(DRAW).toBe(120_000);
     expect(h.game.state.status).toBe("ACTIVE");
@@ -172,33 +172,33 @@ describe("1 ラウンドの流れ", () => {
 
   it("スマホ／スマートフォンを両方選ぶと先発のスマホだけが正解。精算・報酬・引継ぎ", () => {
     const [a, b] = h.investors;
-    // A：スマホを 10 株（10+20+…+90+100 = 550円、以後は上限 100円）
-    expect(h.buy(a, "スマホ", 10)).toMatchObject({ ok: true, amount: 550 * YEN });
-    // B：スマートフォンを上場して 5 株同時購入（手数料 5 + 10..50 の 150 = 155円）
-    expect(h.list(b, "スマートフォン", 5)).toMatchObject({ ok: true, fee: 5 * YEN, amount: 150 * YEN });
-    // B：スマホを 5 株（上限 100円 × 5 = 500円）
-    expect(h.buy(b, "スマホ", 5)).toMatchObject({ ok: true, amount: 500 * YEN });
+    // A：スマホを 10 株（20+30+…+110 = 650円）
+    expect(h.buy(a, "スマホ", 10)).toMatchObject({ ok: true, amount: 650 * YEN });
+    // B：スマートフォンを上場して 5 株同時購入（手数料 30 + 20..60 の 200 = 230円）
+    expect(h.list(b, "スマートフォン", 5)).toMatchObject({ ok: true, fee: 30 * YEN, amount: 200 * YEN });
+    // B：スマホを 5 株（上限なし：120+130+140+150+160 = 700円）
+    expect(h.buy(b, "スマホ", 5)).toMatchObject({ ok: true, amount: 700 * YEN });
     expect(h.stock("スマートフォン").listingSeq).toBe(3);
     h.advance(CLOSE);
-    expect(h.stock("スマホ").closePrice).toBe(100 * YEN);
+    expect(h.stock("スマホ").closePrice).toBe(170 * YEN);
     h.advance(RULES.marketCloseBeforeEndMs);
     h.judge(h.drawer, ["スマートフォン", "スマホ"]);
     const res = h.game.state.lastResult!;
     expect(res.winningStockId).toBe(h.stock("スマホ").id);
     expect(res.selectedStockIds).toEqual([h.stock("スマホ").id, h.stock("スマートフォン").id]);
-    expect(res.settlePrice).toBe(150 * YEN); // 1.5 × 100円
-    // A：10 × 150 = 1,500円 受取、利益 1,500 − 550 = 950円
-    expect(h.cash(a)).toBe(1000 * YEN - 550 * YEN + 1500 * YEN);
-    // B：スマホ 5 × 150 = 750円（利益 250円）、スマートフォン株は 0円
-    expect(h.cash(b)).toBe(1000 * YEN - 155 * YEN - 500 * YEN + 750 * YEN);
-    // 報酬：(950 + 250) × 0.3 = 360円
-    expect(h.cash(h.drawer)).toBe(1000 * YEN + 360 * YEN);
-    expect(res.players.find((p) => p.playerId === h.drawer)?.reward).toBe(360 * YEN);
+    expect(res.settlePrice).toBe(255 * YEN); // 1.5 × 170円
+    // A：10 × 255 = 2,550円 受取
+    expect(h.cash(a)).toBe(1000 * YEN - 650 * YEN + 2550 * YEN);
+    // B：スマホ 5 × 255 = 1,275円、スマートフォン株は 0円
+    expect(h.cash(b)).toBe(1000 * YEN - 230 * YEN - 700 * YEN + 1275 * YEN);
+    // 報酬：1 人目の描画担当なので 正解株の終値 170円 × 4 株分 = 680円
+    expect(h.cash(h.drawer)).toBe(1000 * YEN + 680 * YEN);
+    expect(res.players.find((p) => p.playerId === h.drawer)?.reward).toBe(680 * YEN);
     expect(h.game.state.status).toBe("ROUND_RESULT");
     expect(h.round.holdings).toEqual({});
     // 判定の再送で二重精算しない
     h.judge(h.drawer, ["スマホ"]);
-    expect(h.cash(a)).toBe(1000 * YEN - 550 * YEN + 1500 * YEN);
+    expect(h.cash(a)).toBe(1000 * YEN - 650 * YEN + 2550 * YEN);
     // 次ラウンドへ残高引継ぎ
     const before = h.cash(a);
     h.advance(RULES.resultMs);
@@ -213,8 +213,9 @@ describe("1 ラウンドの流れ", () => {
     h.advance(DRAW);
     h.judge(h.drawer, []);
     expect(h.game.state.lastResult!.winningStockId).toBeNull();
-    expect(h.cash(a)).toBe(1000 * YEN - 60 * YEN); // 10+20+30
+    expect(h.cash(a)).toBe(1000 * YEN - 90 * YEN); // 20+30+40
     expect(h.cash(h.drawer)).toBe(1000 * YEN);
+    expect(h.game.state.lastResult!.players.find((p) => p.playerId === h.drawer)?.reward).toBe(0);
   });
 
   it("他人による判定・別ラウンド ID・他ラウンドの銘柄は拒否", () => {
@@ -258,17 +259,17 @@ describe("取引", () => {
     h.send(a, msg);
     expect(h.last(a, "trade_result")!.result).toEqual(first);
     expect(h.stock("ねこ").q).toBe(2);
-    expect(h.cash(a)).toBe(1000 * YEN - 30 * YEN); // 10+20
+    expect(h.cash(a)).toBe(1000 * YEN - 50 * YEN); // 20+30
   });
 
   it("許容金額超過は PRICE_MOVED で約定しない", () => {
     const [a, b] = h.investors;
     h.buy(b, "ねこ", 1);
-    expect(h.buy(a, "ねこ", 1, 10 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
+    expect(h.buy(a, "ねこ", 1, 20 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
     expect(h.cash(a)).toBe(1000 * YEN);
     h.buy(a, "ねこ", 2);
-    // q=3 から 2 株売却：30+20 = 50円 < 下限 60円
-    expect(h.sell(a, "ねこ", 2, 60 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
+    // q=3 から 2 株売却：40+30 = 70円 < 下限 80円
+    expect(h.sell(a, "ねこ", 2, 80 * YEN)).toMatchObject({ ok: false, code: "PRICE_MOVED" });
   });
 
   it("残高不足・保有不足・数量上限", () => {
@@ -282,9 +283,9 @@ describe("取引", () => {
 
   it("一部売却は平均取得原価で比例配分、最終売却で原価 0", () => {
     const [a] = h.investors;
-    h.buy(a, "ねこ", 3); // 10+20+30 = 60円
-    h.sell(a, "ねこ", 1); // 30円、原価 20円を配分
-    expect(h.game.meView(a).holdings[0]).toEqual({ stockId: h.stock("ねこ").id, qty: 2, cost: 40 * YEN });
+    h.buy(a, "ねこ", 3); // 20+30+40 = 90円
+    h.sell(a, "ねこ", 1); // 40円、原価 30円を配分
+    expect(h.game.meView(a).holdings[0]).toEqual({ stockId: h.stock("ねこ").id, qty: 2, cost: 60 * YEN });
     h.sell(a, "ねこ", 2);
     expect(h.game.meView(a).holdings).toEqual([]);
     expect(h.cash(a)).toBe(1000 * YEN);
@@ -292,12 +293,12 @@ describe("取引", () => {
 
   it("誤答株でも途中売却の利益は保持される", () => {
     const [a, b] = h.investors;
-    h.buy(a, "ねこ", 5); // 10+20+30+40+50 = 150円
-    h.buy(b, "ねこ", 10); // 60+70+80+90+100×6 = 900円
-    h.sell(a, "ねこ", 5); // 上限 100円 × 5 = 500円
+    h.buy(a, "ねこ", 5); // 20+30+40+50+60 = 200円
+    h.buy(b, "ねこ", 8); // 70+80+…+140 = 840円
+    h.sell(a, "ねこ", 5); // 140+130+120+110+100 = 600円
     h.advance(DRAW);
     h.judge(h.drawer, []);
-    expect(h.cash(a)).toBe(1350 * YEN);
+    expect(h.cash(a)).toBe(1400 * YEN);
   });
 });
 
@@ -308,12 +309,12 @@ describe("自由上場", () => {
     h.start(["ねこ"]);
   });
 
-  it("5円 徴収、既存銘柄の価格は不変、上場連番は一意", () => {
+  it("30円 徴収、既存銘柄の価格は不変、上場連番は一意", () => {
     const [a, b] = h.investors;
     h.buy(a, "ねこ", 4);
     const p = h.game.marketPublic()!.stocks[0].price;
-    expect(h.list(a, "いぬ", 0)).toMatchObject({ ok: true, fee: 5 * YEN, amount: 0 });
-    expect(h.cash(a)).toBe(1000 * YEN - 100 * YEN - 5 * YEN); // 10+20+30+40、手数料 5
+    expect(h.list(a, "いぬ", 0)).toMatchObject({ ok: true, fee: 30 * YEN, amount: 0 });
+    expect(h.cash(a)).toBe(1000 * YEN - 140 * YEN - 30 * YEN); // 20+30+40+50、手数料 30
     h.list(b, "うさぎ", 0);
     expect(h.game.marketPublic()!.stocks.map((s) => s.listingSeq)).toEqual([1, 2, 3]);
     expect(h.game.marketPublic()!.stocks[0].price).toBe(p);
@@ -326,7 +327,7 @@ describe("自由上場", () => {
     const updates = h.inbox[b].filter((m) => m.type === "market_update");
     expect(updates).toHaveLength(1);
     const inu = (updates[0] as Extract<ServerPayload, { type: "market_update" }>).market.stocks.find((s) => s.label === "いぬ")!;
-    expect(inu.price).toBe(40 * YEN); // 10 + 10 × 3
+    expect(inu.price).toBe(50 * YEN); // 20 + 10 × 3
   });
 
   it("表記ゆれの重複は無料で拒否し既存銘柄へ案内", () => {
@@ -407,9 +408,9 @@ describe("例外系の進行", () => {
     h.start(["ねこ", "いぬ"]);
     const [a, b] = h.investors;
     const drawer1 = h.drawer;
-    h.game.player(a)!.cash = 10 * YEN;
+    h.game.player(a)!.cash = RULES.initialPrice;
     h.buy(a, "ねこ", 1);
-    h.game.player(b)!.cash = 10 * YEN;
+    h.game.player(b)!.cash = RULES.initialPrice;
     h.buy(b, "いぬ", 1);
     h.advance(DRAW);
     h.judge(h.drawer, []);
@@ -449,9 +450,11 @@ describe("2 人プレイ", () => {
       h.send(h.drawer, { type: "set_initial_stocks", roundId: h.round.roundId, labels: ["ねこ"] });
       const [inv] = h.investors;
       expect(h.investors).toHaveLength(1);
-      expect(h.buy(inv, "ねこ", 2)).toMatchObject({ ok: true, amount: 30 * YEN });
+      expect(h.buy(inv, "ねこ", 2)).toMatchObject({ ok: true, amount: 50 * YEN });
       h.advance(DRAW);
       h.judge(h.drawer, ["ねこ"]);
+      // 描画報酬：終値 40円 × （1 人目 4 株分／2 人目 5 株分）
+      expect(h.game.state.lastResult!.players.find((p) => p.playerId === h.drawer)?.reward).toBe(40 * YEN * (4 + i));
       h.advance(RULES.resultMs);
     }
     expect(new Set(drawers).size).toBe(2);
@@ -471,14 +474,14 @@ describe("損益表・ライブランキング（4.7・4.8節）", () => {
     const h = new Harness(3);
     h.start(["ねこ", "いぬ"]);
     const [a, b] = h.investors;
-    h.buy(a, "ねこ", 4); // 10+20+30+40 = 100円
+    h.buy(a, "ねこ", 4); // 20+30+40+50 = 140円
     h.buy(b, "ねこ", 2);
-    h.sell(a, "ねこ", 2); // 60+50 = 110円、原価 50円 → 確定 +60円
-    h.list(a, "うさぎ", 2); // 手数料 5 + 30
+    h.sell(a, "ねこ", 2); // 70+60 = 130円、原価 70円 → 確定 +60円
+    h.list(a, "うさぎ", 2); // 手数料 30 + 50
     h.buy(a, "いぬ", 1);
     let acc = acct(h, a);
     expect(acc.realized).toBe(60 * YEN);
-    expect(acc.listingFees).toBe(5 * YEN);
+    expect(acc.listingFees).toBe(30 * YEN);
     expect(acc.roundPnl).toBe(acc.realized + acc.unrealized - acc.listingFees + acc.drawerReward);
     expect(acc.roundPnl).toBe(acc.totalAssets - 1000 * YEN);
     h.advance(DRAW);
