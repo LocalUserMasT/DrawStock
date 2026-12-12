@@ -816,6 +816,10 @@ tr:focus-visible {
   border-left: 4px solid var(--accent);
   cursor: pointer;
 }
+.notice.listing {
+  border-left-color: var(--accent);
+  font-weight: 700;
+}
 .notice.ok {
   border-left-color: var(--up);
 }
@@ -1023,5 +1027,29 @@ tr:focus-visible {
 .pnl .stock-table th,
 .ranking-panel .stock-table td:first-child,
 .ranking-panel .stock-table th {
+  white-space: nowrap;
+}
+
+/* 新規上場銘柄の NEW 表示 */
+.badge.new {
+  background: var(--accent);
+  color: #fff;
+  margin-left: 0.35rem;
+}
+
+/* 累進課税・資産再分配の結果 */
+.redistribution .redist-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0 1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.redistribution .redist-mine {
+  margin: 0 1rem 0.6rem;
+  font-weight: 700;
+}
+.redistribution .stock-table th,
+.redistribution .stock-table td {
   white-space: nowrap;
 }

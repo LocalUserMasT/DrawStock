@@ -1080,6 +1080,7 @@ export class Game {
       roundId: r.roundId,
       stockId: st.id,
       label: st.label,
+      listedBy: p.id,
       initialPrice: RULES.listedInitialPrice,
       listedAt: st.listedAt,
       tradableAt: st.tradableAt!,
