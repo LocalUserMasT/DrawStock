@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { RoundResult } from "../../shared/protocol";
+import type { Redistribution, RoundResult } from "../../shared/protocol";
 import { RULES, formatYen } from "../../shared/rules";
 import { clearSession, type Session } from "../api";
 import { DrawingCanvas } from "../components/DrawingCanvas";
@@ -32,6 +32,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
   useEffect(() => {
     if (state.focusStockId) {
       setSelectedId(state.focusStockId);
+      setTab("trade"); // スマホでは売買タブへ切り替える
       api.focus(null);
     }
   }, [state.focusStockId, api]);
@@ -94,6 +95,16 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
         </div>
       )}
       {me?.eliminated && <div className="info-bar">破産したため、観戦のみです。</div>}
+      {state.redistribution &&
+        state.redistribution.roundNumber === room.roundIndex &&
+        state.redistributionClosed !== state.redistribution.roundNumber &&
+        status !== "ROUND_RESULT" && (
+          <RedistributionPanel
+            result={state.redistribution}
+            myId={session.playerId}
+            onClose={() => api.closeRedistribution(state.redistribution!.roundNumber)}
+          />
+        )}
 
       <div className={`game-grid${drawerOnly ? " drawer-only" : ""}`}>
         <div className="main-col">
@@ -475,6 +486,74 @@ function RoundResultView({
         <p className="fine">次のラウンドまで {seconds} 秒（全員が確認完了を押すとすぐに進みます）。株価チャートは閉じると確認できます。</p>
       </div>
     </div>
+  );
+}
+
+/** 4.10節：累進課税・資産再分配の結果（第 2 ラウンド以降の開始時に表示。閉じるまで残る） */
+function RedistributionPanel({ result, myId, onClose }: { result: Redistribution; myId: string; onClose: () => void }) {
+  const mine = result.players.find((p) => p.playerId === myId);
+  const rates = RULES.taxBrackets.map((b) => `${formatYen(b.from)}超 ${b.percent}%`).join("・");
+  return (
+    <section className="panel redistribution" aria-label="資産再分配結果">
+      <header className="panel-head">
+        <h2>資産再分配結果（ラウンド {result.roundNumber} 開始時）</h2>
+        <button className="btn ghost small" onClick={onClose}>
+          閉じる
+        </button>
+      </header>
+      {result.collected === 0 ? (
+        <p className="muted pad">今回は課税・再分配はありませんでした（全員の資産が近いか、課税対象がいないため）。</p>
+      ) : (
+        <>
+          <div className="redist-summary">
+            <span>
+              平均資産 <strong>{formatYen(Math.round(result.average))}</strong>
+            </span>
+            <span>
+              徴収総額 <strong>{formatYen(result.collected)}</strong>
+            </span>
+            <span className="muted">税率：{rates}（各金額帯の部分にだけ課税）</span>
+          </div>
+          {mine && (
+            <p className="redist-mine">
+              あなた：納税 {mine.tax ? <span className="signed neg">−{formatYen(mine.tax)}</span> : "0円"}・受取{" "}
+              {mine.bonus ? <span className="signed pos">+{formatYen(mine.bonus)}</span> : "0円"}
+            </p>
+          )}
+          <div className="table-scroll">
+            <table className="stock-table compact">
+              <thead>
+                <tr>
+                  <th scope="col">プレイヤー</th>
+                  <th scope="col" className="num">課税前資産</th>
+                  <th scope="col" className="num">徴収額</th>
+                  <th scope="col" className="num">配分額</th>
+                  <th scope="col" className="num">再分配後資産</th>
+                  <th scope="col" className="num">増減</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.players.map((p) => (
+                  <tr key={p.playerId} className={p.playerId === myId ? "selected" : ""}>
+                    <td>
+                      {p.nickname}
+                      {p.playerId === myId && <span className="badge me">あなた</span>}
+                    </td>
+                    <td className="num">{formatYen(p.before)}</td>
+                    <td className="num">{p.tax ? <span className="signed neg">−{formatYen(p.tax)}</span> : "—"}</td>
+                    <td className="num">{p.bonus ? <span className="signed pos">+{formatYen(p.bonus)}</span> : "—"}</td>
+                    <td className="num strong">{formatYen(p.after)}</td>
+                    <td className="num">
+                      <Signed value={p.after - p.before} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

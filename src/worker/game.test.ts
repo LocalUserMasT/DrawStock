@@ -357,7 +357,7 @@ describe("自由上場", () => {
     for (const pid of h.players) {
       const n = (h.inbox[pid] ?? []).filter((m) => m.type === "stock_listed");
       expect(n).toHaveLength(1);
-      expect(n[0]).toMatchObject({ label: "いぬ", initialPrice: 50 * YEN, listedAt: h.now, tradableAt: h.now + 3000 });
+      expect(n[0]).toMatchObject({ label: "いぬ", listedBy: a, initialPrice: 50 * YEN, listedAt: h.now, tradableAt: h.now + 3000 });
     }
   });
 

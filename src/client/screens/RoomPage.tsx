@@ -104,14 +104,22 @@ function Notices({ api }: { api: ReturnType<typeof useRoom> }) {
   useEffect(() => {
     if (notices.length === 0) return;
     const first = notices[0];
-    const t = setTimeout(() => api.dismiss(first.id), first.kind === "error" ? 4500 : 3000);
+    const t = setTimeout(() => api.dismiss(first.id), first.kind === "error" ? 4500 : first.kind === "listing" ? 5000 : 3000);
     return () => clearTimeout(t);
   }, [notices, api]);
   return (
     <div className="notices" role="status" aria-live="polite">
       {notices.map((n) => (
-        <button key={n.id} className={`notice ${n.kind}`} onClick={() => api.dismiss(n.id)}>
-          {n.kind === "ok" ? "✓ " : n.kind === "error" ? "✕ " : "ℹ "}
+        <button
+          key={n.id}
+          className={`notice ${n.kind}`}
+          onClick={() => {
+            // 新規上場通知はクリックでその銘柄の取引画面へ
+            if (n.stockId) api.focus(n.stockId);
+            api.dismiss(n.id);
+          }}
+        >
+          {n.kind === "ok" ? "✓ " : n.kind === "error" ? "✕ " : n.kind === "listing" ? "📈 " : "ℹ "}
           {n.text}
         </button>
       ))}

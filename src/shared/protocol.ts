@@ -318,6 +318,8 @@ export type ServerPayload =
       roundId: string;
       stockId: string;
       label: string;
+      /** 上場者のプレイヤーID（本人には完了通知が別に出るため、通知の重複を避ける） */
+      listedBy: string;
       initialPrice: number;
       listedAt: number;
       tradableAt: number;

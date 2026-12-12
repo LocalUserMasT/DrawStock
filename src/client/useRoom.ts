@@ -8,6 +8,7 @@ import type {
   MeView,
   OrderResult,
   RankingEntry,
+  Redistribution,
   RoomPublic,
   RoundResult,
   ServerMessage,
@@ -18,8 +19,10 @@ import { DrawStore } from "./drawStore";
 
 export interface Notice {
   id: number;
-  kind: "ok" | "error" | "info";
+  kind: "ok" | "error" | "info" | "listing";
   text: string;
+  /** 新規上場通知：クリックでこの銘柄の取引画面へ */
+  stockId?: string;
 }
 
 export interface RoomState {
@@ -36,6 +39,12 @@ export interface RoomState {
   notices: Notice[];
   /** 重複上場時に案内する既存銘柄 */
   focusStockId: string | null;
+  /** 直近の累進課税・資産再分配の結果 */
+  redistribution: Redistribution | null;
+  /** 閉じた再分配結果のラウンド番号 */
+  redistributionClosed: number | null;
+  /** 通知済みの上場（同じ上場の通知を重複表示しない） */
+  listedSeen: string[];
 }
 
 type Action =
@@ -43,7 +52,8 @@ type Action =
   | { type: "msg"; msg: ServerMessage }
   | { type: "notice"; kind: Notice["kind"]; text: string }
   | { type: "dismiss"; id: number }
-  | { type: "focus"; stockId: string | null };
+  | { type: "focus"; stockId: string | null }
+  | { type: "closeRedistribution"; roundNumber: number };
 
 const initial: RoomState = {
   conn: "connecting",
@@ -57,11 +67,14 @@ const initial: RoomState = {
   leaderboard: null,
   notices: [],
   focusStockId: null,
+  redistribution: null,
+  redistributionClosed: null,
+  listedSeen: [],
 };
 
 let noticeSeq = 0;
-function pushNotice(s: RoomState, kind: Notice["kind"], text: string): RoomState {
-  return { ...s, notices: [...s.notices.slice(-3), { id: ++noticeSeq, kind, text }] };
+function pushNotice(s: RoomState, kind: Notice["kind"], text: string, stockId?: string): RoomState {
+  return { ...s, notices: [...s.notices.slice(-3), { id: ++noticeSeq, kind, text, stockId }] };
 }
 
 /** 新しい版の市場情報だけを採用する（同一ラウンド内の古い配信を無視） */
@@ -81,6 +94,8 @@ function reducer(s: RoomState, a: Action): RoomState {
       return { ...s, notices: s.notices.filter((n) => n.id !== a.id) };
     case "focus":
       return { ...s, focusStockId: a.stockId };
+    case "closeRedistribution":
+      return { ...s, redistributionClosed: a.roundNumber };
     case "msg":
       break;
   }
@@ -97,6 +112,7 @@ function reducer(s: RoomState, a: Action): RoomState {
         lastResult: m.lastResult,
         ranking: m.ranking,
         leaderboard: m.leaderboard,
+        redistribution: m.redistribution,
       };
     case "room_state": {
       const roundChanged = m.room.round?.roundId !== s.room?.round?.roundId;
@@ -119,6 +135,16 @@ function reducer(s: RoomState, a: Action): RoomState {
       return { ...s, market: newerMarket(s.market, m.market) };
     case "market_update":
       return { ...s, market: newerMarket(s.market, m.market) };
+    case "stock_listed": {
+      // 同じ上場の通知は 1 回だけ。上場者本人には完了通知が出るので省く
+      if (s.listedSeen.includes(m.stockId)) return s;
+      const seen = { ...s, listedSeen: [...s.listedSeen.slice(-30), m.stockId] };
+      if (m.listedBy === s.me?.playerId) return seen;
+      const wait = Math.max(0, Math.round((m.tradableAt - m.listedAt) / 1000));
+      return pushNotice(seen, "listing", `新規上場！「${m.label}」 初期株価 ${formatYen(m.initialPrice)}・購入開始まで ${wait}秒`, m.stockId);
+    }
+    case "redistribution":
+      return { ...s, redistribution: m.result };
     case "market_closed":
       return pushNotice(s, "info", `市場が閉鎖されました。残り${RULES.marketCloseBeforeEndMs / 1000}秒は描画のみです`);
     case "balance_update":
@@ -176,6 +202,7 @@ export interface RoomApi {
   notify: (kind: Notice["kind"], text: string) => void;
   dismiss: (id: number) => void;
   focus: (stockId: string | null) => void;
+  closeRedistribution: (roundNumber: number) => void;
 }
 
 export function useRoom(session: Session): RoomApi {
@@ -289,6 +316,7 @@ export function useRoom(session: Session): RoomApi {
   const notify = useCallback((kind: Notice["kind"], text: string) => dispatch({ type: "notice", kind, text }), []);
   const dismiss = useCallback((id: number) => dispatch({ type: "dismiss", id }), []);
   const focus = useCallback((stockId: string | null) => dispatch({ type: "focus", stockId }), []);
+  const closeRedistribution = useCallback((roundNumber: number) => dispatch({ type: "closeRedistribution", roundNumber }), []);
 
-  return { state, send, order, serverNow, draws, notify, dismiss, focus };
+  return { state, send, order, serverNow, draws, notify, dismiss, focus, closeRedistribution };
 }

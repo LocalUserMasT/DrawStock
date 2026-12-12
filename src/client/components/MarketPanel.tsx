@@ -10,6 +10,9 @@ export function changeText(diff: number): string {
   return "― ±0円";
 }
 
+/** 新規上場銘柄に「NEW」を表示する時間 */
+const NEW_BADGE_MS = 15_000;
+
 interface Props {
   market: MarketPublic | null;
   me: MeView | null;
@@ -72,6 +75,7 @@ export function MarketPanel(props: Props) {
                   </td>
                   <td className="label-cell">
                     <span className="stock-label">{s.label}</span>
+                    {!s.initial && props.now - s.listedAt < NEW_BADGE_MS && <span className="badge new">NEW</span>}
                     <span className="sub">{s.initial ? "初期銘柄" : `${s.listedByName} 上場`}</span>
                   </td>
                   <td className="num strong">{formatYen(s.closePrice ?? s.price)}</td>
