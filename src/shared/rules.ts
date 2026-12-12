@@ -8,9 +8,9 @@ export const RULES = {
   maxPlayers: 6,
   initialCash: 1000 * MINOR_PER_YEN,
 
-  /** 描画時間 80 秒、市場は描画終了 5 秒前に閉鎖（取引は 75 秒） */
-  drawMs: 80_000,
-  marketCloseBeforeEndMs: 5_000,
+  /** 回答時間（描画・取引）120 秒。市場は描画終了と同時に締め切る（先行閉鎖なし） */
+  drawMs: 120_000,
+  marketCloseBeforeEndMs: 0,
   /** 準備（初期銘柄設定）の制限時間。設計書に規定なし（実装上の暫定値） */
   prepareMs: 45_000,
   /** 判定の制限時間。超過時はラウンド無効・開始時残高へ復元（3.5節 暫定案） */
@@ -34,10 +34,10 @@ export const RULES = {
   priceMin: 1 * MINOR_PER_YEN,
   maxOrderQty: 10,
 
-  /** 上場手数料。上場と同時の購入は廃止（上場時の保有は 0 株） */
-  listingFee: 50 * MINOR_PER_YEN,
-  /** 新規上場から購入解禁までの待機時間。市場閉鎖までこの時間以下なら上場不可 */
-  listingCooldownMs: 3_000,
+  /** 上場手数料（上場と同時の購入代金は別） */
+  listingFee: 20 * MINOR_PER_YEN,
+  /** 上場と同時に購入できる株数の上限（0〜5 株） */
+  maxListingBuyQty: 5,
   maxListingsPerPlayer: 3,
   maxStocksPerRound: 15,
   maxLabelLength: 20,

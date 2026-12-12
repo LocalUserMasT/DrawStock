@@ -26,8 +26,7 @@ export type ErrorCode =
   | "ROOM_FULL"
   | "NAME_TAKEN"
   | "GAME_STARTED"
-  | "NOT_FOUND"
-  | "NOT_YET_TRADABLE";
+  | "NOT_FOUND";
 
 // ---------- 公開 DTO（正解・トークン・他人の保有株は含めない） ----------
 
@@ -80,8 +79,6 @@ export interface StockPublic {
   initial: boolean;
   /** 初期株価（初期銘柄 20円・新規上場 50円）。p(q) = max(1, basePrice + 10q) */
   basePrice: number;
-  /** 購入解禁時刻（サーバー時刻）。新規上場から 3 秒後。初期銘柄は描画開始時刻 */
-  tradableAt: number;
   /** 純発行株数 q（見積計算用） */
   netShares: number;
   price: number;
@@ -280,6 +277,7 @@ export type ClientMessage =
       qty: number;
     }
   /** 上場と同時の購入は廃止。qty は省略か 0 のみ受け付ける */
+  /** qty：上場と同時に購入する株数（0〜5、省略時 0） */
   | { type: "create_stock"; orderId: string; roundId: string; label: string; qty?: number }
   | { type: "submit_judgment"; roundId: string; selectedStockIds: string[]; dobonStockId?: string | null }
   | { type: "sync_request"; lastDrawSeq: number }
@@ -316,7 +314,7 @@ export type ServerPayload =
   | { type: "balance_update"; me: MeView }
   | { type: "leaderboard_update"; leaderboard: Leaderboard }
   | { type: "market_closed"; roundId: string; closePrices: Record<string, number>; drawDeadline: number }
-  /** 新規上場の通知（上場成立直後、購入待機の開始時に全員へ） */
+  /** 新規上場の通知（上場成立直後に描画担当以外の全員へ） */
   | {
       type: "stock_listed";
       roundId: string;
@@ -325,8 +323,9 @@ export type ServerPayload =
       /** 上場者のプレイヤーID（本人には完了通知が別に出るため、通知の重複を避ける） */
       listedBy: string;
       initialPrice: number;
+      /** 上場者の同時購入を反映した現在の株価 */
+      price: number;
       listedAt: number;
-      tradableAt: number;
     }
   | { type: "redistribution"; result: Redistribution }
   | { type: "judgment_request"; roundId: string; stocks: JudgmentStock[]; deadline: number }

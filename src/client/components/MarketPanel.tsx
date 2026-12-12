@@ -31,7 +31,7 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onTrade: (stockId: string, side: "buy" | "sell", qty: number) => void;
-  onList: (label: string) => void;
+  onList: (label: string, qty: number) => void;
   closedReason: string | null;
   /** サーバー時刻（新規上場銘柄の購入解禁までのカウントダウン用） */
   now: number;
@@ -148,9 +148,6 @@ function OrderPanel({
   const q = stock.netShares;
   const buy = buyCost(q, qty, stock.basePrice);
   const sell = qty <= held ? sellProceeds(q, qty, stock.basePrice) : null;
-  // 新規上場から 3 秒間は購入不可（サーバーの購入解禁時刻を基準に表示）
-  const waitSec = Math.ceil((stock.tradableAt - now) / 1000);
-  const waiting = waitSec > 0;
   const cash = me?.cash ?? 0;
   const risk = dobonRisk(stock, me);
   const threshold = RULES.dobonShareThreshold;
@@ -181,9 +178,9 @@ function OrderPanel({
         </button>
       </div>
       <div className="trade-buttons">
-        <button className="btn buy" disabled={!canTrade || buy > cash || waiting} onClick={() => onTrade(stock.id, "buy", qty)}>
+        <button className="btn buy" disabled={!canTrade || buy > cash} onClick={() => onTrade(stock.id, "buy", qty)}>
           <span>買う</span>
-          <small>{waiting ? `購入開始まで ${waitSec}秒` : `見積 ${formatYen(buy)}`}</small>
+          <small>見積 {formatYen(buy)}</small>
         </button>
         <button className="btn sell" disabled={!canTrade || sell === null} onClick={() => sell !== null && onTrade(stock.id, "sell", qty)}>
           <span>売る</span>
@@ -218,10 +215,12 @@ function OrderPanel({
 
 function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount: number; onList: Props["onList"] }) {
   const [label, setLabel] = useState("");
+  const [qty, setQty] = useState(0);
   const used = me?.listingsThisRound ?? 0;
   const left = RULES.maxListingsPerPlayer - used;
-  // 上場と同時の購入は廃止：支払いは上場手数料のみ
-  const total = RULES.listingFee;
+  // 支払い：上場手数料＋同時購入の代金（初値から1株ごとに上がる）
+  const cost = buyCost(0, qty, RULES.listedInitialPrice);
+  const total = RULES.listingFee + cost;
   const cash = me?.cash ?? 0;
   const full = stockCount >= RULES.maxStocksPerRound;
   const [cooldown, setCooldown] = useState(false);
@@ -234,8 +233,9 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!label.trim()) return;
-    onList(label);
+    onList(label, qty);
     setLabel("");
+    setQty(0);
     setCooldown(true);
   };
 
@@ -256,15 +256,36 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
         disabled={left <= 0 || full}
         enterKeyHint="done"
       />
+      <div className="qty-row">
+        <span>同時に買う</span>
+        <button type="button" className="btn small" onClick={() => setQty(Math.max(0, qty - 1))} disabled={qty <= 0} aria-label="同時購入を1株減らす">
+          −
+        </button>
+        <output className="qty">{qty}株</output>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => setQty(Math.min(RULES.maxListingBuyQty, qty + 1))}
+          disabled={qty >= RULES.maxListingBuyQty}
+          aria-label="同時購入を1株増やす"
+        >
+          ＋
+        </button>
+        <button type="button" className="btn small ghost" onClick={() => setQty(RULES.maxListingBuyQty)}>
+          最大
+        </button>
+      </div>
       <button className="btn primary wide" disabled={!label.trim() || left <= 0 || full || total > cash || cooldown}>
-        上場する（手数料 {formatYen(total)}）
+        {qty > 0
+          ? `上場して${qty}株買う（合計 ${formatYen(total)}）`
+          : `上場する（手数料 ${formatYen(total)}）`}
       </button>
       <p className="fine">
         {full
           ? "銘柄数が上限に達しています"
           : left <= 0
             ? "このラウンドの上場枠を使い切りました"
-            : `初値 ${formatYen(RULES.listedInitialPrice)}・上場から${RULES.listingCooldownMs / 1000}秒後に全員が購入できます。表記ゆれ（ネコ／ねこ／ﾈｺ）は同じ銘柄とみなされます。`}
+            : `初値 ${formatYen(RULES.listedInitialPrice)}・上場と同時に${RULES.maxListingBuyQty}株まで買えます${qty > 0 ? `（手数料 ${formatYen(RULES.listingFee)}＋購入 ${formatYen(cost)}）` : ""}${total > cash ? "・現金不足" : ""}。表記ゆれ（ネコ／ねこ／ﾈｺ）は同じ銘柄とみなされます。`}
       </p>
     </form>
   );

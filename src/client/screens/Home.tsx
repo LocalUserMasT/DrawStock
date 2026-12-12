@@ -76,7 +76,12 @@ export function Home() {
         <ol>
           <li>描画担当がお題を{RULES.drawMs / 1000}秒で描き、ほかの人は絵を見ながら「答え」の株を売買します。</li>
           <li>答えだと思う言葉は手数料{formatYen(RULES.listingFee)}で自由に上場できます。買われるほど株価は上がり、売られると下がります。</li>
-          <li>描画終了の{RULES.marketCloseBeforeEndMs / 1000}秒前に市場が閉鎖。描画担当が正解を判定します。</li>
+          <li>
+            {RULES.marketCloseBeforeEndMs > 0
+              ? `描画終了の${RULES.marketCloseBeforeEndMs / 1000}秒前に市場が閉鎖。`
+              : `回答時間は${RULES.drawMs / 1000}秒。終了と同時に売買も締め切り。`}
+            描画担当が正解を判定します。
+          </li>
           <li>正解株は閉鎖時株価の<strong>1.5倍</strong>、それ以外の株は<strong>1.0倍</strong>で精算。同じ意味の銘柄は最も早く上場されたものだけが正解です。</li>
           <li>描画担当は正解があれば、正解株の終値×{RULES.rewardBaseShares}株分（描画順が1人遅くなるごとに+{RULES.rewardSharesPerTurn}株分）を報酬として受け取ります。全員が1回ずつ描いたら、現金が最も多い人の勝ち。</li>
         </ol>

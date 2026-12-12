@@ -142,12 +142,14 @@ function reducer(s: RoomState, a: Action): RoomState {
       if (m.listedBy === s.me?.playerId) return seen;
       // 描画担当には通知しない（サーバーも送らないが、念のため）
       if (s.room?.round?.drawerId === s.me?.playerId) return seen;
-      const wait = Math.max(0, Math.round((m.tradableAt - m.listedAt) / 1000));
-      return pushNotice(seen, "listing", `新規上場！「${m.label}」 初期株価 ${formatYen(m.initialPrice)}・購入開始まで ${wait}秒`, m.stockId);
+      const bought = m.price > m.initialPrice ? `（現在 ${formatYen(m.price)}）` : "";
+      return pushNotice(seen, "listing", `新規上場！「${m.label}」 初期株価 ${formatYen(m.initialPrice)}${bought}`, m.stockId);
     }
     case "redistribution":
       return { ...s, redistribution: m.result };
     case "market_closed":
+      // 先行閉鎖がない場合は描画終了と同時なので、閉鎖の通知は出さない
+      if (RULES.marketCloseBeforeEndMs === 0) return s;
       return pushNotice(s, "info", `市場が閉鎖されました。残り${RULES.marketCloseBeforeEndMs / 1000}秒は描画のみです`);
     case "balance_update":
       return { ...s, me: m.me };
