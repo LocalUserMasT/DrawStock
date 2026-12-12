@@ -13,10 +13,9 @@ interface Props {
   canDraw: boolean;
   onBatch?: (b: Omit<StrokePayload, "kind">) => void;
   onClear?: () => void;
-  hidden?: boolean;
 }
 
-export function DrawingCanvas({ store, canDraw, onBatch, onClear, hidden }: Props) {
+export function DrawingCanvas({ store, canDraw, onBatch, onClear }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderRef = useRef(newRenderState());
@@ -141,7 +140,6 @@ export function DrawingCanvas({ store, canDraw, onBatch, onClear, hidden }: Prop
     <div className="canvas-block">
       <div ref={wrapRef} className={`canvas-wrap${canDraw ? " drawable" : ""}`}>
         <canvas ref={canvasRef} aria-label="お絵描きキャンバス" />
-        {hidden && <div className="canvas-hidden">描画を非表示にしています</div>}
       </div>
       {canDraw && (
         <div className="toolbar" role="toolbar" aria-label="描画ツール">

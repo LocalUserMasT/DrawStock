@@ -450,17 +450,6 @@ tr:focus-visible {
 .canvas-wrap.drawable canvas {
   cursor: crosshair;
 }
-.canvas-hidden {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-}
-.hide-toggle {
-  justify-self: end;
-}
 .stage-note {
   text-align: center;
   padding: 0.5rem;
@@ -928,34 +917,47 @@ tr:focus-visible {
 .signed.strong {
   font-weight: 700;
 }
-.pnl-summary,
-.pnl-extra {
+.pnl-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin: 0.25rem 1rem 0.75rem;
-}
-.pnl-extra {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 0.5rem;
-  margin-bottom: 0;
+  gap: 0.5rem;
+  margin: 0.25rem 1rem 0.5rem;
 }
-.pnl-summary > div,
-.pnl-extra > div {
+.pnl-summary > div {
   background: var(--surface-2);
   border-radius: 10px;
-  padding: 0.45rem 0.65rem;
+  padding: 0.55rem 0.8rem;
 }
-.pnl-summary dt,
-.pnl-extra dt {
-  font-size: 0.72rem;
+.pnl-summary dt {
+  font-size: 0.78rem;
   color: var(--text-secondary);
 }
-.pnl-summary dd,
-.pnl-extra dd {
+.pnl-summary dd {
+  margin: 0.1rem 0 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+/* 現金・累計・手数料・報酬は 1 行に控えめに並べる */
+.pnl-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0 1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.pnl-sub > div {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+.pnl-sub dt {
+  color: var(--text-secondary);
+}
+.pnl-sub dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 1.05rem;
 }
 .stock-table tfoot th,
 .stock-table tfoot td {
@@ -1004,8 +1006,8 @@ tr:focus-visible {
   .tabbed:not(.tab-on) {
     display: none;
   }
-  .pnl-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .pnl-summary dd {
+    font-size: 1.25rem;
   }
 }
 

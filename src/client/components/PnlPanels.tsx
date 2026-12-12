@@ -33,37 +33,56 @@ export function MyPnlPanel({ market, me, settled }: { market: MarketPublic | nul
         <h2>自分の損益</h2>
         <span className="muted">{settled ? "精算後の確定値" : market?.closed ? "市場閉鎖時の価格で固定" : "リアルタイム"}</span>
       </header>
+      {/* 大事な 2 つ（総資産・今回の損益）を大きく、現金・累計は控えめに */}
       <dl className="pnl-summary">
-        <div>
-          <dt>現金残高</dt>
-          <dd>{formatYen(acc.cash)}</dd>
-        </div>
-        <div>
+        <div className="primary">
           <dt>評価総資産</dt>
-          <dd className="strong">{formatYen(acc.totalAssets)}</dd>
+          <dd>{formatYen(acc.totalAssets)}</dd>
         </div>
-        <div>
-          <dt>今回のラウンド損益</dt>
+        <div className="primary">
+          <dt>今回の損益</dt>
           <dd>
             <Signed value={acc.roundPnl} strong />
           </dd>
         </div>
+      </dl>
+      <dl className="pnl-sub">
         <div>
-          <dt>ゲーム開始からの累計</dt>
+          <dt>現金</dt>
+          <dd>{formatYen(acc.cash)}</dd>
+        </div>
+        <div>
+          <dt>累計</dt>
           <dd>
-            <Signed value={acc.cumulativePnl} strong />
-            <small className="muted"> （{acc.cumulativeRate >= 0 ? "+" : "−"}{Math.abs(acc.cumulativeRate).toFixed(1)}%）</small>
+            <Signed value={acc.cumulativePnl} />
+            <span className="muted"> （{acc.cumulativeRate >= 0 ? "+" : "−"}{Math.abs(acc.cumulativeRate).toFixed(1)}%）</span>
           </dd>
         </div>
+        {acc.listingFees > 0 && (
+          <div>
+            <dt>上場手数料</dt>
+            <dd>
+              <Signed value={-acc.listingFees} />
+            </dd>
+          </div>
+        )}
+        {acc.drawerReward > 0 && (
+          <div>
+            <dt>描画報酬</dt>
+            <dd>
+              <Signed value={acc.drawerReward} />
+            </dd>
+          </div>
+        )}
       </dl>
       <div className="table-scroll">
         <table className="stock-table compact">
           <thead>
             <tr>
               <th scope="col">銘柄</th>
-              <th scope="col" className="num">保有数</th>
-              <th scope="col" className="num">平均取得単価</th>
-              <th scope="col" className="num">現在の株価</th>
+              <th scope="col" className="num">保有</th>
+              <th scope="col" className="num">平均単価</th>
+              <th scope="col" className="num">現在値</th>
               <th scope="col" className="num">評価額</th>
               <th scope="col" className="num">確定損益</th>
               <th scope="col" className="num">含み損益</th>
@@ -110,21 +129,6 @@ export function MyPnlPanel({ market, me, settled }: { market: MarketPublic | nul
           </tfoot>
         </table>
       </div>
-      <dl className="pnl-extra">
-        <div>
-          <dt>上場手数料</dt>
-          <dd>
-            <Signed value={-acc.listingFees} />
-          </dd>
-        </div>
-        <div>
-          <dt>描画報酬</dt>
-          <dd>{acc.drawerReward ? <Signed value={acc.drawerReward} /> : "—（確定後に計上）"}</dd>
-        </div>
-      </dl>
-      <p className="fine pad">
-        ラウンド損益 ＝ 確定損益 ＋ 含み損益 − 上場手数料 ＋ 描画報酬。評価総資産は現金＋保有数×現在値で、全株を売った場合の受取額や正解精算額の予測ではありません。
-      </p>
     </section>
   );
 }
@@ -187,7 +191,6 @@ export function RankingPanel({
           </table>
         </div>
       )}
-      <p className="fine pad">公開されるのは総資産と損益のみです。他の人の保有銘柄・株数は表示されません。</p>
     </section>
   );
 }

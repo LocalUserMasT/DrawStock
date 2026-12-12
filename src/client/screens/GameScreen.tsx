@@ -24,7 +24,6 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
   const canDraw = isDrawer && (status === "ACTIVE" || status === "DRAW_ONLY") && !!round?.drawDeadline && now < round.drawDeadline;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [chartSingle, setChartSingle] = useState(false);
-  const [hideDrawing, setHideDrawing] = useState(false);
   const [resultOpen, setResultOpen] = useState(true);
   const [tab, setTab] = useState<MobileTab>("trade");
   const account = useAccount(state.market, state.me);
@@ -45,15 +44,14 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
 
   const phase = phaseInfo(status, round, now, isDrawer, drawer?.nickname ?? "?");
   const settled = status === "ROUND_RESULT";
-  // 描画担当者にはプレイ中の損益・ランキングを表示しない（不正判定の抑制）。精算後は表示
+  // 描画担当者にはプレイ中の損益・ランキングを表示しない（不正判定の抑制）。精算後は表示。
+  // 非表示中は説明文も出さず、パネルごと省く
   const showMyPnl = !isDrawer || settled;
-  const rankingHidden =
-    status === "JUDGING" || status === "SETTLING"
-      ? "判定中はランキングを非表示にしています"
-      : isDrawer && !settled
-        ? "描画担当中はランキングを表示しません。正解発表・精算後に表示されます。"
-        : null;
-  const panelClass = (t: MobileTab) => `tabbed${tab === t ? " tab-on" : ""}`;
+  const rankingHidden = status === "JUDGING" || status === "SETTLING" ? "判定中はランキングを非表示にしています" : null;
+  const tabs = showMyPnl ? MOBILE_TABS : MOBILE_TABS.filter((t) => t.id !== "pnl" && t.id !== "rank");
+  // 損益・ランキングのタブが消えたときは売買タブへ戻す
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : "trade";
+  const panelClass = (t: MobileTab) => `tabbed${activeTab === t ? " tab-on" : ""}`;
   const elapsed = round?.startedAt ? now - round.startedAt : 0;
   const prompt = state.prompt && state.prompt.roundId === round?.roundId ? state.prompt.text : null;
 
@@ -68,11 +66,9 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
           <span className="phase-label">{phase.label}</span>
           {phase.seconds !== null && <span className="phase-time">{phase.seconds}秒</span>}
         </div>
+        {/* 現金の内訳は損益表に出すので、ヘッダーは総資産と今回の損益だけ。損益表を出さない描画担当中は現金のみ */}
         <div className="tb-money">
-          <span>
-            現金 <strong>{formatYen(state.me?.cash ?? 0)}</strong>
-          </span>
-          {account && showMyPnl && (
+          {account && showMyPnl ? (
             <>
               <span>
                 総資産 <strong>{formatYen(account.totalAssets)}</strong>
@@ -81,6 +77,10 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
                 今回 <Signed value={account.roundPnl} />
               </span>
             </>
+          ) : (
+            <span>
+              現金 <strong>{formatYen(state.me?.cash ?? 0)}</strong>
+            </span>
           )}
         </div>
       </header>
@@ -103,38 +103,32 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
               <DrawingCanvas
                 store={api.draws}
                 canDraw={canDraw}
-                hidden={hideDrawing && !isDrawer}
                 onBatch={(b) => round && api.send({ type: "draw_batch", roundId: round.roundId, ...b })}
                 onClear={() => round && api.send({ type: "clear_canvas", roundId: round.roundId })}
               />
               {status === "PREPARING" && <div className="stage-note">{drawer?.nickname} さんがお題を確認しています…</div>}
-              {!isDrawer && (
-                <button className="btn ghost small hide-toggle" onClick={() => setHideDrawing(!hideDrawing)}>
-                  {hideDrawing ? "描画を表示" : "描画を隠す"}
-                </button>
-              )}
             </>
           )}
           {status === "JUDGING" && !isDrawer && <div className="stage-note">{drawer?.nickname} さんが正解を判定しています…</div>}
           <nav className="mobile-tabs" role="tablist" aria-label="表示切替">
-            {MOBILE_TABS.map((t) => (
-              <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+            {tabs.map((t) => (
+              <button key={t.id} role="tab" aria-selected={activeTab === t.id} className={activeTab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
                 {t.label}
               </button>
             ))}
           </nav>
         </div>
 
-        <div className={panelClass("pnl")}>
-          {showMyPnl ? (
-            <MyPnlPanel market={state.market} me={state.me} settled={settled} />
-          ) : (
-            <section className="panel pad muted">描画担当中は損益表を表示しません。精算後に表示されます。</section>
-          )}
-        </div>
-        <div className={panelClass("rank")}>
-          <RankingPanel leaderboard={state.leaderboard} players={room.players} myId={session.playerId} hiddenReason={rankingHidden} />
-        </div>
+        {showMyPnl && (
+          <>
+            <div className={panelClass("pnl")}>
+              <MyPnlPanel market={state.market} me={state.me} settled={settled} />
+            </div>
+            <div className={panelClass("rank")}>
+              <RankingPanel leaderboard={state.leaderboard} players={room.players} myId={session.playerId} hiddenReason={rankingHidden} />
+            </div>
+          </>
+        )}
         </div>
 
         <div className="side">
