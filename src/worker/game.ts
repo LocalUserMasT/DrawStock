@@ -1074,8 +1074,8 @@ export class Game {
     p.cash -= fee;
     this.account(p.id).listingFees += fee;
     r.marketVersion++;
-    // 上場通知（購入待機の開始時に全員へ）
-    this.send(ALL, {
+    // 上場通知（購入待機の開始時に、描画担当以外の全員へ。描画担当は描画画面だけを見る）
+    this.send({ kind: "except", playerId: r.drawerId }, {
       type: "stock_listed",
       roundId: r.roundId,
       stockId: st.id,

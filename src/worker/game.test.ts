@@ -343,7 +343,7 @@ describe("自由上場", () => {
     expect(h.game.marketPublic()!.stocks[0].price).toBe(p);
   });
 
-  it("上場は保有 0 株・初値 50円で公開し、全員に上場通知を送る", () => {
+  it("上場は保有 0 株・初値 50円で公開し、描画担当以外の全員に上場通知を送る", () => {
     const [a, b] = h.investors;
     h.inbox[b] = [];
     h.inbox[h.drawer] = [];
@@ -354,7 +354,9 @@ describe("自由上場", () => {
     expect(updates).toHaveLength(1);
     const inu = (updates[0] as Extract<ServerPayload, { type: "market_update" }>).market.stocks.find((s) => s.label === "いぬ")!;
     expect(inu).toMatchObject({ price: 50 * YEN, basePrice: 50 * YEN, netShares: 0, tradableAt: h.now + RULES.listingCooldownMs });
-    for (const pid of h.players) {
+    // 描画担当には送らない（描画画面だけを表示するため）
+    expect((h.inbox[h.drawer] ?? []).filter((m) => m.type === "stock_listed")).toHaveLength(0);
+    for (const pid of h.investors) {
       const n = (h.inbox[pid] ?? []).filter((m) => m.type === "stock_listed");
       expect(n).toHaveLength(1);
       expect(n[0]).toMatchObject({ label: "いぬ", listedBy: a, initialPrice: 50 * YEN, listedAt: h.now, tradableAt: h.now + 3000 });
