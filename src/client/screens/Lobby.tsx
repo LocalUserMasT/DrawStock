@@ -80,9 +80,14 @@ export function Lobby({ api, session }: { api: RoomApi; session: Session }) {
         <h2>ルール</h2>
         <ul>
           <li>初期資金 {formatYen(RULES.initialCash)}。ラウンド数は人数と同じで、全員が1回ずつ描きます。</li>
-          <li>描画 {RULES.drawMs / 1000} 秒。市場は終了 {RULES.marketCloseBeforeEndMs / 1000} 秒前に閉鎖。</li>
+          <li>
+            回答時間 {RULES.drawMs / 1000} 秒。
+            {RULES.marketCloseBeforeEndMs > 0
+              ? `市場は終了 ${RULES.marketCloseBeforeEndMs / 1000} 秒前に閉鎖。`
+              : "描画と売買は終了まで同時に続きます。"}
+          </li>
           <li>株価は初値 {formatYen(RULES.initialPrice)}（ゲーム中の上場は {formatYen(RULES.listedInitialPrice)}）、1株買うごとに +{formatYen(RULES.priceStep)}、売るごとに −{formatYen(RULES.priceStep)}（上限なし、1注文 {RULES.maxOrderQty} 株まで）。</li>
-          <li>上場手数料 {formatYen(RULES.listingFee)}（同時購入なし。上場から{RULES.listingCooldownMs / 1000}秒後に全員が購入可能）。1人 {RULES.maxListingsPerPlayer} 銘柄・全体 {RULES.maxStocksPerRound} 銘柄まで。</li>
+          <li>上場手数料 {formatYen(RULES.listingFee)}（上場と同時に {RULES.maxListingBuyQty} 株まで購入可能）。1人 {RULES.maxListingsPerPlayer} 銘柄・全体 {RULES.maxStocksPerRound} 銘柄まで。</li>
           <li>正解株は閉鎖時株価 × 1.5、それ以外の株は閉鎖時株価 × 1.0 で精算。同じ意味の銘柄は最初に上場されたものだけが正解。</li>
           <li>描画担当はお題と明らかに違う銘柄を「ドボン」に指定できます。上場者と {RULES.dobonShareThreshold} 株以上を同時に持った人は精算後資産の {RULES.dobonPenaltyPercent}% を徴収され、資産の少ない人に再分配されます。</li>
           <li>第2ラウンドからは開始時に累進課税（1,000円超の部分に5〜15%）があり、平均より資産の少ない人に再分配されます。</li>

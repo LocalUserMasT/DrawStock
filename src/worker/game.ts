@@ -55,8 +55,6 @@ export interface StockState {
   initial: boolean;
   /** 初期株価（初期銘柄 20円・新規上場 50円）。旧データは未設定なので RULES.initialPrice とみなす */
   basePrice?: number;
-  /** 購入解禁時刻（新規上場から 3 秒後。初期銘柄は描画開始時刻） */
-  tradableAt?: number;
   /** 純発行株数 q（全保有株数の合計） */
   q: number;
   closePrice: number | null;
@@ -479,7 +477,6 @@ export class Game {
         listedBy: p.id,
         initial: true,
         basePrice: RULES.initialPrice,
-        tradableAt: 0,
         q: 0,
         closePrice: null,
         history: [],
@@ -496,7 +493,6 @@ export class Game {
     r.drawDeadline = now + RULES.drawMs;
     for (const st of r.stocks) {
       st.listedAt = now;
-      st.tradableAt = now; // 初期銘柄には購入待機時間を適用しない
       st.history = [[0, priceOf(st)]];
     }
     r.marketVersion++;
@@ -997,8 +993,6 @@ export class Game {
     const base = basePriceOf(st);
     let amount: number;
     if (msg.side === "buy") {
-      // 新規上場から 3 秒間は上場者を含め全員購入不可（サーバー時刻で検証。予約注文にはしない）
-      if (now < (st.tradableAt ?? 0)) throw new GameError("NOT_YET_TRADABLE", "この銘柄はまだ購入できません");
       amount = buyCost(st.q, msg.qty, base);
       if (amount > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
       p.cash -= amount;
@@ -1027,14 +1021,13 @@ export class Game {
 
   private createStock(p: PlayerState, msg: Extract<ClientMessage, { type: "create_stock" }>, now: number): OrderResult {
     const r = this.requireTrading(p, msg.roundId, now);
-    // 市場閉鎖まで購入待機時間（3 秒）以下なら上場できない
-    if (r.marketDeadline! - now <= RULES.listingCooldownMs) {
-      throw new GameError("ROUND_CLOSED", `市場閉鎖まで${RULES.listingCooldownMs / 1000}秒を切ったため上場できません`);
-    }
     const problem = validateLabel(msg.label, RULES.maxLabelLength);
     if (problem) throw new GameError("INVALID_INPUT", labelProblemMessage(problem));
-    // 上場と同時の購入は廃止
-    if (msg.qty !== undefined && msg.qty !== 0) throw new GameError("INVALID_INPUT", "上場と同時に購入することはできません");
+    // 上場と同時に 0〜5 株まで購入できる（省略時は 0 株）
+    const qty = msg.qty ?? 0;
+    if (!isIntIn(qty, 0, RULES.maxListingBuyQty)) {
+      throw new GameError("INVALID_INPUT", `上場と同時に購入できるのは0〜${RULES.maxListingBuyQty}株です`);
+    }
     const label = displayLabel(msg.label);
     const canonical = canonicalLabel(label);
     const existing = r.stocks.find((s) => s.canonical === canonical);
@@ -1052,8 +1045,10 @@ export class Game {
       throw new GameError("RATE_LIMIT", "上場の間隔が短すぎます");
     }
     const fee = RULES.listingFee;
-    if (fee > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
-    // ここから先は失敗しない：上場と手数料徴収を一括で確定。保有 0 株・初期株価 50円で登録
+    const amount = buyCost(0, qty, RULES.listedInitialPrice);
+    // 手数料と購入代金の合計が足りなければ、上場・購入・手数料のすべてを取り消す
+    if (fee + amount > p.cash) throw new GameError("INSUFFICIENT_FUNDS", "現金が不足しています");
+    // ここから先は失敗しない：上場・手数料徴収・購入・価格更新を一括で確定（初期株価 50円）
     const st: StockState = {
       id: this.deps.newId(),
       label,
@@ -1063,7 +1058,6 @@ export class Game {
       listedBy: p.id,
       initial: false,
       basePrice: RULES.listedInitialPrice,
-      tradableAt: now + RULES.listingCooldownMs,
       q: 0,
       closePrice: null,
       history: [[now - r.startedAt!, RULES.listedInitialPrice]],
@@ -1074,7 +1068,16 @@ export class Game {
     p.cash -= fee;
     this.account(p.id).listingFees += fee;
     r.marketVersion++;
-    // 上場通知（購入待機の開始時に、描画担当以外の全員へ。描画担当は描画画面だけを見る）
+    if (qty > 0) {
+      // 公開前に上場者の購入を完了させる
+      p.cash -= amount;
+      st.q = qty;
+      (r.holdings[p.id] ??= {})[st.id] = { qty, cost: amount };
+      const mh = ((r.maxHeld ??= {})[p.id] ??= {});
+      mh[st.id] = Math.max(mh[st.id] ?? 0, qty);
+      this.recordPrice(r, st, now);
+    }
+    // 上場通知（描画担当以外の全員へ。描画担当は描画画面だけを見る）
     this.send({ kind: "except", playerId: r.drawerId }, {
       type: "stock_listed",
       roundId: r.roundId,
@@ -1082,8 +1085,8 @@ export class Game {
       label: st.label,
       listedBy: p.id,
       initialPrice: RULES.listedInitialPrice,
+      price: priceOf(st),
       listedAt: st.listedAt,
-      tradableAt: st.tradableAt!,
     });
     return {
       orderId: msg.orderId,
@@ -1091,8 +1094,8 @@ export class Game {
       kind: "listing",
       side: "buy",
       stockId: st.id,
-      qty: 0,
-      amount: 0,
+      qty,
+      amount,
       fee,
     };
   }
@@ -1217,7 +1220,6 @@ export class Game {
         listedByName: this.player(st.listedBy)?.nickname ?? "?",
         initial: st.initial,
         basePrice: basePriceOf(st),
-        tradableAt: st.tradableAt ?? 0,
         netShares: st.q,
         price: priceOf(st),
         closePrice: st.closePrice,

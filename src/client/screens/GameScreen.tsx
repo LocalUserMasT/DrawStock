@@ -161,8 +161,8 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
             onTrade={(stockId, side, qty) =>
               round && api.order({ type: "trade", orderId: newOrderId(), roundId: round.roundId, stockId, side, qty })
             }
-            onList={(label) =>
-              round && api.order({ type: "create_stock", orderId: newOrderId(), roundId: round.roundId, label })
+            onList={(label, qty) =>
+              round && api.order({ type: "create_stock", orderId: newOrderId(), roundId: round.roundId, label, qty })
             }
           />
           </div>
@@ -232,7 +232,10 @@ function phaseInfo(
     case "PREPARING":
       return { label: isDrawer ? "準備：初期銘柄を設定" : `${drawerName} が準備中`, seconds: secondsLeft(round.prepareDeadline, now) };
     case "ACTIVE":
-      return { label: "取引中・市場閉鎖まで", seconds: secondsLeft(round.marketDeadline, now) };
+      return {
+        label: RULES.marketCloseBeforeEndMs === 0 ? "回答中・終了まで" : "取引中・市場閉鎖まで",
+        seconds: secondsLeft(round.marketDeadline, now),
+      };
     case "DRAW_ONLY":
       return { label: "市場閉鎖・描画終了まで", seconds: secondsLeft(round.drawDeadline, now) };
     case "JUDGING":
