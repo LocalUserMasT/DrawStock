@@ -601,7 +601,7 @@ export class Game {
       for (const [stockId, hold] of Object.entries(r.holdings[pl.id] ?? {})) {
         const unit = units[stockId] ?? 0;
         const amount = hold.qty * unit;
-        mine.push({ stockId, qty: hold.qty, unit, amount });
+        mine.push({ stockId, qty: hold.qty, unit, amount, cost: hold.cost });
         // 確定損益：精算受取額 − 残存取得原価
         this.addRealized(pl.id, stockId, amount - hold.cost);
         if (winner && stockId === winner.id) winningQty[pl.id] = hold.qty;
@@ -1213,6 +1213,7 @@ export class Game {
         label: st.label,
         listingSeq: st.listingSeq,
         listedAt: st.listedAt,
+        listedBy: st.listedBy,
         listedByName: this.player(st.listedBy)?.nickname ?? "?",
         initial: st.initial,
         basePrice: basePriceOf(st),

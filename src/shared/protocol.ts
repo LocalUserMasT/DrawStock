@@ -74,6 +74,8 @@ export interface StockPublic {
   label: string;
   listingSeq: number;
   listedAt: number;
+  /** 上場者のプレイヤーID（初期銘柄は描画担当） */
+  listedBy: string;
   listedByName: string;
   initial: boolean;
   /** 初期株価（初期銘柄 20円・新規上場 50円）。p(q) = max(1, basePrice + 10q) */
@@ -156,6 +158,8 @@ export interface SettlementLine {
   /** 精算単価 */
   unit: number;
   amount: number;
+  /** 精算した株の残存取得原価（株式精算による損益 = amount − cost） */
+  cost: number;
 }
 
 /** 累進課税・資産再分配の結果（第 2 ラウンド以降の開始時） */

@@ -10,6 +10,16 @@ export function changeText(diff: number): string {
   return "― ±0円";
 }
 
+/** ドボンに選ばれたらペナルティ対象になるか：自分が上場した銘柄（初期銘柄を除く）か、最大同時保有が基準以上 */
+export function dobonRisk(stock: StockPublic, me: MeView | null): { listed: boolean; maxHeld: number; held: boolean } {
+  const maxHeld = me?.maxHeld?.[stock.id] ?? 0;
+  return {
+    listed: !!me && !stock.initial && stock.listedBy === me.playerId,
+    maxHeld,
+    held: maxHeld >= RULES.dobonShareThreshold,
+  };
+}
+
 /** 新規上場銘柄に「NEW」を表示する時間 */
 const NEW_BADGE_MS = 15_000;
 
@@ -80,7 +90,17 @@ export function MarketPanel(props: Props) {
                   </td>
                   <td className="num strong">{formatYen(s.closePrice ?? s.price)}</td>
                   <td className="num change">{changeText(diff)}</td>
-                  <td className="num">{h ? `${h.qty}株` : "—"}</td>
+                  <td className="num">
+                    {h ? `${h.qty}株` : "—"}
+                    {(() => {
+                      const risk = dobonRisk(s, me);
+                      return risk.listed || risk.held ? (
+                        <span className="dobon-mark" title="この銘柄がドボンに選ばれるとペナルティ対象です" aria-label="ドボン注意">
+                          ⚠
+                        </span>
+                      ) : null;
+                    })()}
+                  </td>
                 </tr>
               );
             })}
@@ -132,6 +152,9 @@ function OrderPanel({
   const waitSec = Math.ceil((stock.tradableAt - now) / 1000);
   const waiting = waitSec > 0;
   const cash = me?.cash ?? 0;
+  const risk = dobonRisk(stock, me);
+  const threshold = RULES.dobonShareThreshold;
+  const rate = RULES.dobonPenaltyPercent;
 
   return (
     <div className="order-panel" aria-label={`${stock.label} の注文`}>
@@ -171,6 +194,24 @@ function OrderPanel({
         1株ごとに価格が{formatYen(RULES.priceStep)}動きます。購入後 {formatYen(stock.price + qty * RULES.priceStep)}
         {buy > cash && canTrade ? "・現金不足" : ""}
       </p>
+      <p className="fine">
+        現在の保有株数：{held}株・今回の最大保有株数：{risk.maxHeld}株
+      </p>
+      {risk.listed && (
+        <p className="dobon-warn">
+          ⚠ ドボン注意：あなたが上場した銘柄です。この銘柄がドボンに選ばれると、保有株数に関係なく精算後資産の{rate}%が徴収されます。
+        </p>
+      )}
+      {!risk.listed && risk.held && (
+        <p className="dobon-warn">
+          ⚠ ドボン注意：今回 {risk.maxHeld}株を同時に保有しました。この銘柄がドボンに選ばれると、精算後資産の{rate}%が徴収されます（売却しても対象のままです）。
+        </p>
+      )}
+      {!risk.listed && !risk.held && held + qty >= threshold && (
+        <p className="dobon-warn soft">
+          この注文で同時保有が{held + qty}株になります。{threshold}株以上になると、ドボンに選ばれた場合に精算後資産の{rate}%が徴収されます。
+        </p>
+      )}
     </div>
   );
 }
