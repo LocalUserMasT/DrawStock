@@ -661,6 +661,9 @@ describe("ドボン銘柄（3章）", () => {
     // c のぞう株 5 株は閉鎖時株価の 1.0 倍で精算（ドボンでも株は通常どおり）
     const line = res.players.find((p) => p.playerId === c)!.settlements.find((l) => l.stockId === h.stock("ぞう").id)!;
     expect(line).toMatchObject({ qty: 5, unit: h.stock("ぞう").closePrice, amount: 5 * h.stock("ぞう").closePrice! });
+    // 残存取得原価：買い直した 5 株分 50 + 60 + 70 + 80 + 90 = 350 円（精算損益 = 500 − 350 = +150 円）
+    expect(line.cost).toBe(350 * YEN);
+    expect(line.amount - line.cost).toBe(150 * YEN);
     // 徴収総額と配分総額が一致し、ドボン処理の前後で資産合計は変わらない（報酬を除く）
     expect(res.dobon!.collected).toBe(res.dobon!.distributed);
     const before = res.players.reduce((s, p) => s + p.assetBeforeDobon, 0);

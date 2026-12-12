@@ -1053,3 +1053,26 @@ tr:focus-visible {
 .redistribution .stock-table td {
   white-space: nowrap;
 }
+
+/* ドボン注意 */
+.dobon-mark {
+  margin-left: 0.3rem;
+  color: var(--down);
+}
+.dobon-warn {
+  margin: 0.4rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--down);
+  color: var(--down);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.dobon-warn.soft {
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+.result h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+}

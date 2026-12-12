@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Redistribution, RoundResult } from "../../shared/protocol";
+import type { Redistribution, RoundResult, RoundResultPlayer } from "../../shared/protocol";
 import { RULES, formatYen } from "../../shared/rules";
 import { clearSession, type Session } from "../api";
 import { DrawingCanvas } from "../components/DrawingCanvas";
@@ -448,6 +448,7 @@ function RoundResultView({
             あなたのラウンド損益 <strong>{formatYen(mine.pnl, { sign: true })}</strong>
           </p>
         )}
+        {mine && !result.aborted && <MySettlement result={result} mine={mine} />}
         <div className="table-scroll">
         <table className="stock-table compact">
           <thead>
@@ -470,6 +471,7 @@ function RoundResultView({
                 </td>
                 <td className="num">{p.redemption ? formatYen(p.redemption) : "—"}</td>
                 <td className="num">
+                  {p.dobonReason && <span className="sub">{DOBON_REASON[p.dobonReason]}</span>}
                   {p.dobonPenalty ? <span className="signed neg">−{formatYen(p.dobonPenalty)}</span> : null}
                   {p.dobonBonus ? <span className="signed pos">+{formatYen(p.dobonBonus)}</span> : null}
                   {!p.dobonPenalty && !p.dobonBonus ? "—" : null}
@@ -486,6 +488,87 @@ function RoundResultView({
         <p className="fine">次のラウンドまで {seconds} 秒（全員が確認完了を押すとすぐに進みます）。株価チャートは閉じると確認できます。</p>
       </div>
     </div>
+  );
+}
+
+const DOBON_REASON: Record<NonNullable<RoundResultPlayer["dobonReason"]>, string> = {
+  listed: "上場者",
+  held: "大量保有",
+  listed_and_held: "上場者・大量保有",
+};
+
+/** 自分の精算明細：銘柄別の保有数・単価・精算額・損益と、ドボンの理由・ペナルティ前資産 */
+function MySettlement({ result, mine }: { result: RoundResult; mine: RoundResultPlayer }) {
+  const label = (id: string) => result.stocks.find((s) => s.id === id);
+  const total = mine.settlements.reduce((a, l) => a + l.amount, 0);
+  const totalPnl = mine.settlements.reduce((a, l) => a + l.amount - l.cost, 0);
+  return (
+    <>
+      <h3>あなたの精算明細</h3>
+      {mine.settlements.length === 0 ? (
+        <p className="muted">精算する保有株はありませんでした。</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="stock-table compact">
+            <thead>
+              <tr>
+                <th scope="col">銘柄</th>
+                <th scope="col">判定</th>
+                <th scope="col" className="num">保有</th>
+                <th scope="col" className="num">精算単価</th>
+                <th scope="col" className="num">精算額</th>
+                <th scope="col" className="num">精算損益</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mine.settlements.map((l) => {
+                const st = label(l.stockId);
+                const kind = result.stockKinds[l.stockId] ?? "incorrect";
+                return (
+                  <tr key={l.stockId}>
+                    <td>
+                      #{st?.listingSeq} {st?.label ?? "?"}
+                    </td>
+                    <td>{KIND_LABEL[kind]}</td>
+                    <td className="num">{l.qty}株</td>
+                    <td className="num">{formatYen(l.unit)}</td>
+                    <td className="num strong">{formatYen(l.amount)}</td>
+                    <td className="num">
+                      <Signed value={l.amount - l.cost} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={4}>
+                  合計
+                </th>
+                <td className="num strong">{formatYen(total)}</td>
+                <td className="num">
+                  <Signed value={totalPnl} />
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      {result.dobonStockId && (
+        <p className={mine.dobonReason ? "dobon-warn" : "fine"}>
+          {mine.dobonReason ? (
+            <>
+              ドボン対象（{DOBON_REASON[mine.dobonReason]}）：ペナルティ前資産 {formatYen(mine.assetBeforeDobon)} の
+              {RULES.dobonPenaltyPercent}% ＝ −{formatYen(mine.dobonPenalty)}
+            </>
+          ) : mine.dobonBonus ? (
+            <>ドボン資金の再分配で +{formatYen(mine.dobonBonus)} を受け取りました（ペナルティ前資産 {formatYen(mine.assetBeforeDobon)}）。</>
+          ) : (
+            <>あなたはドボン対象ではありません（ペナルティ前資産 {formatYen(mine.assetBeforeDobon)}）。</>
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
