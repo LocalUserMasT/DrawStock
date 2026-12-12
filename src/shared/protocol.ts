@@ -19,7 +19,6 @@ export type ErrorCode =
   | "ROUND_CLOSED"
   | "INSUFFICIENT_FUNDS"
   | "INSUFFICIENT_SHARES"
-  | "PRICE_MOVED"
   | "DUPLICATE_STOCK"
   | "LISTING_LIMIT"
   | "UNKNOWN_STOCK"
@@ -27,7 +26,8 @@ export type ErrorCode =
   | "ROOM_FULL"
   | "NAME_TAKEN"
   | "GAME_STARTED"
-  | "NOT_FOUND";
+  | "NOT_FOUND"
+  | "NOT_YET_TRADABLE";
 
 // ---------- 公開 DTO（正解・トークン・他人の保有株は含めない） ----------
 
@@ -52,6 +52,8 @@ export interface RoundPublic {
   drawDeadline: number | null;
   judgeDeadline: number | null;
   resultDeadline: number | null;
+  /** ラウンド結果で「確認完了」を押したプレイヤーID */
+  resultAcks: string[];
 }
 
 export interface RoomPublic {
@@ -74,7 +76,11 @@ export interface StockPublic {
   listedAt: number;
   listedByName: string;
   initial: boolean;
-  /** 純発行株数 q（見積計算用。価格上限域では価格から逆算できないため公開する） */
+  /** 初期株価（初期銘柄 20円・新規上場 50円）。p(q) = max(1, basePrice + 10q) */
+  basePrice: number;
+  /** 購入解禁時刻（サーバー時刻）。新規上場から 3 秒後。初期銘柄は描画開始時刻 */
+  tradableAt: number;
+  /** 純発行株数 q（見積計算用） */
   netShares: number;
   price: number;
   closePrice: number | null;
@@ -105,6 +111,11 @@ export interface MeView {
   realizedByStock: Record<string, number>;
   listingFees: number;
   drawerReward: number;
+  /** ドボンペナルティ（支出）・ドボン資金の再分配（収入） */
+  dobonPenalty: number;
+  dobonBonus: number;
+  /** 銘柄ID → 今回のラウンドの最大同時保有株数（売却しても減らない） */
+  maxHeld: Record<string, number>;
   marketVersion: number;
 }
 
@@ -132,13 +143,51 @@ export interface JudgmentStock {
   id: string;
   label: string;
   listingSeq: number;
+  /** 初期銘柄（ドボンに選べない） */
+  initial: boolean;
+}
+
+/** 銘柄の判定結果。correct は 1.5 倍、それ以外は 1.0 倍で精算 */
+export type StockKind = "correct" | "incorrect" | "synonym" | "dobon";
+
+export interface SettlementLine {
+  stockId: string;
+  qty: number;
+  /** 精算単価 */
+  unit: number;
+  amount: number;
+}
+
+/** 累進課税・資産再分配の結果（第 2 ラウンド以降の開始時） */
+export interface Redistribution {
+  /** 課税後に始まったラウンドの番号 */
+  roundNumber: number;
+  /** 課税前資産の平均（minor 単位、小数あり） */
+  average: number;
+  plannedTotal: number;
+  collected: number;
+  players: {
+    playerId: string;
+    nickname: string;
+    before: number;
+    tax: number;
+    bonus: number;
+    after: number;
+  }[];
 }
 
 export interface RoundResultPlayer {
   playerId: string;
   nickname: string;
-  /** 正解株の精算額 */
+  /** 全保有銘柄の精算額の合計 */
   redemption: number;
+  /** 銘柄別の精算明細 */
+  settlements: SettlementLine[];
+  /** 通常精算後・ドボン処理前の資産 */
+  assetBeforeDobon: number;
+  dobonReason: "listed" | "held" | "listed_and_held" | null;
+  dobonPenalty: number;
+  dobonBonus: number;
   /** 描画報酬 */
   reward: number;
   /** ラウンド損益（ラウンド終了時残高 − 開始時残高） */
@@ -158,8 +207,15 @@ export interface RoundResult {
   aborted: null | "JUDGE_TIMEOUT" | "DRAWER_LEFT";
   selectedStockIds: string[];
   winningStockId: string | null;
+  /** ドボン銘柄（なしは null） */
+  dobonStockId: string | null;
   settlePrice: number | null;
   closePrices: Record<string, number>;
+  stockKinds: Record<string, StockKind>;
+  /** 銘柄ID → 精算単価 */
+  settleUnits: Record<string, number>;
+  /** ドボンの徴収・再分配の合計（ドボンなしは null） */
+  dobon: { average: number; collected: number; distributed: number } | null;
   stocks: JudgmentStock[];
   players: RoundResultPlayer[];
 }
@@ -218,12 +274,13 @@ export type ClientMessage =
       stockId: string;
       side: "buy" | "sell";
       qty: number;
-      /** 購入：支払上限 / 売却：受取下限 */
-      limitTotal: number;
     }
-  | { type: "create_stock"; orderId: string; roundId: string; label: string; qty: number; limitTotal: number }
-  | { type: "submit_judgment"; roundId: string; selectedStockIds: string[] }
+  /** 上場と同時の購入は廃止。qty は省略か 0 のみ受け付ける */
+  | { type: "create_stock"; orderId: string; roundId: string; label: string; qty?: number }
+  | { type: "submit_judgment"; roundId: string; selectedStockIds: string[]; dobonStockId?: string | null }
   | { type: "sync_request"; lastDrawSeq: number }
+  /** ラウンド結果の「確認完了」 */
+  | { type: "result_ack"; roundId: string }
   | { type: "kick"; playerId: string }
   | { type: "leave" }
   | { type: "rematch" }
@@ -255,6 +312,17 @@ export type ServerPayload =
   | { type: "balance_update"; me: MeView }
   | { type: "leaderboard_update"; leaderboard: Leaderboard }
   | { type: "market_closed"; roundId: string; closePrices: Record<string, number>; drawDeadline: number }
+  /** 新規上場の通知（上場成立直後、購入待機の開始時に全員へ） */
+  | {
+      type: "stock_listed";
+      roundId: string;
+      stockId: string;
+      label: string;
+      initialPrice: number;
+      listedAt: number;
+      tradableAt: number;
+    }
+  | { type: "redistribution"; result: Redistribution }
   | { type: "judgment_request"; roundId: string; stocks: JudgmentStock[]; deadline: number }
   | {
       type: "judgment_result";
@@ -273,6 +341,8 @@ export type ServerPayload =
       prompt: string | null;
       judgment: { roundId: string; stocks: JudgmentStock[]; deadline: number } | null;
       lastResult: RoundResult | null;
+      /** 直近の累進課税・資産再分配の結果 */
+      redistribution: Redistribution | null;
       ranking: RankingEntry[] | null;
       /** 役割に応じて null（描画担当のプレイ中・判定中） */
       leaderboard: Leaderboard | null;

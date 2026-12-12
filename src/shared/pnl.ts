@@ -11,6 +11,9 @@ export interface AccountInput {
   listingFees: number;
   /** 確定後のみ計上 */
   drawerReward: number;
+  /** ドボンペナルティ（支出）・ドボン資金の再分配（収入）。精算後のみ */
+  dobonPenalty?: number;
+  dobonBonus?: number;
 }
 
 export interface PnlRow {
@@ -37,9 +40,12 @@ export interface Account {
   unrealized: number;
   listingFees: number;
   drawerReward: number;
+  dobonPenalty: number;
+  dobonBonus: number;
   /** 評価総資産 = 現金 + 全保有株の評価額 */
   totalAssets: number;
-  /** ラウンド損益 = 評価総資産 − ラウンド開始時現金 */
+  /** ラウンド損益 = 評価総資産 − ラウンド開始時現金
+   *  = 確定損益 + 含み損益 − 上場手数料 + 描画報酬 − ドボンペナルティ + ドボン再分配 */
   roundPnl: number;
   /** 累計損益 = 評価総資産 − ゲーム開始時資金 */
   cumulativePnl: number;
@@ -82,6 +88,8 @@ export function computeAccount(a: AccountInput, prices: Record<string, number>):
     unrealized,
     listingFees: a.listingFees,
     drawerReward: a.drawerReward,
+    dobonPenalty: a.dobonPenalty ?? 0,
+    dobonBonus: a.dobonBonus ?? 0,
     totalAssets,
     roundPnl: totalAssets - a.openingCash,
     cumulativePnl,

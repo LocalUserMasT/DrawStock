@@ -415,6 +415,12 @@ tr:focus-visible {
   gap: 0.5rem;
   min-width: 0;
 }
+/* 描画担当のプレイ中は描画画面だけを表示 */
+.game-grid.drawer-only {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1000px;
+  margin: 0 auto;
+}
 .stage {
   display: grid;
   gap: 0.5rem;
@@ -594,16 +600,12 @@ tr:focus-visible {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.slip {
+.market-cash {
   margin-left: auto;
-  font-size: 0.8rem;
-  display: flex;
-  gap: 0.3rem;
-  align-items: center;
-  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
-.slip select {
-  padding: 0.2em 0.4em;
+.market-cash strong {
+  font-size: 1.1rem;
 }
 .trade-buttons {
   display: grid;

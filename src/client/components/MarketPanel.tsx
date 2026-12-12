@@ -10,12 +10,6 @@ export function changeText(diff: number): string {
   return "― ±0円";
 }
 
-const SLIPPAGE = [
-  { label: "0%", pct: 0 },
-  { label: "10%", pct: 10 },
-  { label: "30%", pct: 30 },
-];
-
 interface Props {
   market: MarketPublic | null;
   me: MeView | null;
@@ -23,9 +17,11 @@ interface Props {
   isDrawer: boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onTrade: (stockId: string, side: "buy" | "sell", qty: number, limitTotal: number) => void;
-  onList: (label: string, qty: number, limitTotal: number) => void;
+  onTrade: (stockId: string, side: "buy" | "sell", qty: number) => void;
+  onList: (label: string) => void;
   closedReason: string | null;
+  /** サーバー時刻（新規上場銘柄の購入解禁までのカウントダウン用） */
+  now: number;
 }
 
 export function MarketPanel(props: Props) {
@@ -39,6 +35,11 @@ export function MarketPanel(props: Props) {
       <header className="panel-head">
         <h2>市場</h2>
         {closedReason && <span className="badge closed">{closedReason}</span>}
+        {!isDrawer && me && (
+          <span className="market-cash">
+            現金 <strong>{formatYen(me.cash)}</strong>
+          </span>
+        )}
       </header>
       {stocks.length === 0 ? (
         <p className="muted pad">まだ銘柄がありません。{canTrade ? "下の「新規上場」から答えを上場できます。" : ""}</p>
@@ -56,7 +57,7 @@ export function MarketPanel(props: Props) {
           <tbody>
             {stocks.map((s) => {
               const h = holdings.get(s.id);
-              const diff = s.price - RULES.initialPrice;
+              const diff = s.price - s.basePrice;
               return (
                 <tr
                   key={s.id}
@@ -85,7 +86,15 @@ export function MarketPanel(props: Props) {
       {!isDrawer && (
         <div className="order-dock">
           {selected ? (
-            <OrderPanel key={selected.id} stock={selected} me={me} canTrade={canTrade} onTrade={props.onTrade} onClose={() => onSelect(null)} />
+            <OrderPanel
+              key={selected.id}
+              stock={selected}
+              me={me}
+              canTrade={canTrade}
+              now={props.now}
+              onTrade={props.onTrade}
+              onClose={() => onSelect(null)}
+            />
           ) : (
             canTrade && <ListingForm me={me} stockCount={stocks.length} onList={props.onList} />
           )}
@@ -99,24 +108,26 @@ function OrderPanel({
   stock,
   me,
   canTrade,
+  now,
   onTrade,
   onClose,
 }: {
   stock: StockPublic;
   me: MeView | null;
   canTrade: boolean;
+  now: number;
   onTrade: Props["onTrade"];
   onClose: () => void;
 }) {
   const [qty, setQty] = useState(1);
-  const [slip, setSlip] = useState(10);
   const held = me?.holdings.find((h) => h.stockId === stock.id)?.qty ?? 0;
   const q = stock.netShares;
-  const buy = buyCost(q, qty);
-  const sell = qty <= held ? sellProceeds(q, qty) : null;
+  const buy = buyCost(q, qty, stock.basePrice);
+  const sell = qty <= held ? sellProceeds(q, qty, stock.basePrice) : null;
+  // 新規上場から 3 秒間は購入不可（サーバーの購入解禁時刻を基準に表示）
+  const waitSec = Math.ceil((stock.tradableAt - now) / 1000);
+  const waiting = waitSec > 0;
   const cash = me?.cash ?? 0;
-  const buyLimit = Math.ceil((buy * (100 + slip)) / 100);
-  const sellLimit = sell === null ? 0 : Math.floor((sell * (100 - slip)) / 100);
 
   return (
     <div className="order-panel" aria-label={`${stock.label} の注文`}>
@@ -141,23 +152,13 @@ function OrderPanel({
         <button className="btn small ghost" onClick={() => setQty(RULES.maxOrderQty)}>
           最大
         </button>
-        <label className="slip">
-          許容
-          <select value={slip} onChange={(e) => setSlip(Number(e.target.value))}>
-            {SLIPPAGE.map((s) => (
-              <option key={s.pct} value={s.pct}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
       <div className="trade-buttons">
-        <button className="btn buy" disabled={!canTrade || buy > cash} onClick={() => onTrade(stock.id, "buy", qty, buyLimit)}>
+        <button className="btn buy" disabled={!canTrade || buy > cash || waiting} onClick={() => onTrade(stock.id, "buy", qty)}>
           <span>買う</span>
-          <small>見積 {formatYen(buy)}</small>
+          <small>{waiting ? `購入開始まで ${waitSec}秒` : `見積 ${formatYen(buy)}`}</small>
         </button>
-        <button className="btn sell" disabled={!canTrade || sell === null} onClick={() => sell !== null && onTrade(stock.id, "sell", qty, sellLimit)}>
+        <button className="btn sell" disabled={!canTrade || sell === null} onClick={() => sell !== null && onTrade(stock.id, "sell", qty)}>
           <span>売る</span>
           <small>{sell === null ? "保有不足" : `見積 ${formatYen(sell)}`}</small>
         </button>
@@ -172,10 +173,10 @@ function OrderPanel({
 
 function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount: number; onList: Props["onList"] }) {
   const [label, setLabel] = useState("");
-  const [qty, setQty] = useState(3);
   const used = me?.listingsThisRound ?? 0;
   const left = RULES.maxListingsPerPlayer - used;
-  const total = RULES.listingFee + buyCost(0, qty);
+  // 上場と同時の購入は廃止：支払いは上場手数料のみ
+  const total = RULES.listingFee;
   const cash = me?.cash ?? 0;
   const full = stockCount >= RULES.maxStocksPerRound;
   const [cooldown, setCooldown] = useState(false);
@@ -188,7 +189,7 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!label.trim()) return;
-    onList(label, qty, total);
+    onList(label);
     setLabel("");
     setCooldown(true);
   };
@@ -210,31 +211,15 @@ function ListingForm({ me, stockCount, onList }: { me: MeView | null; stockCount
         disabled={left <= 0 || full}
         enterKeyHint="done"
       />
-      <div className="qty-row">
-        <span>同時購入</span>
-        <button type="button" className="btn small" onClick={() => setQty(Math.max(0, qty - 1))} disabled={qty <= 0} aria-label="1株減らす">
-          −
-        </button>
-        <output className="qty">{qty}株</output>
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => setQty(Math.min(RULES.maxListingBuyQty, qty + 1))}
-          disabled={qty >= RULES.maxListingBuyQty}
-          aria-label="1株増やす"
-        >
-          ＋
-        </button>
-      </div>
       <button className="btn primary wide" disabled={!label.trim() || left <= 0 || full || total > cash || cooldown}>
-        上場する（合計 {formatYen(total)}）
+        上場する（手数料 {formatYen(total)}）
       </button>
       <p className="fine">
         {full
           ? "銘柄数が上限に達しています"
           : left <= 0
             ? "このラウンドの上場枠を使い切りました"
-            : "表記ゆれ（ネコ／ねこ／ﾈｺ）は同じ銘柄とみなされます。銘柄を選ぶと売買できます。"}
+            : `初値 ${formatYen(RULES.listedInitialPrice)}・上場から${RULES.listingCooldownMs / 1000}秒後に全員が購入できます。表記ゆれ（ネコ／ねこ／ﾈｺ）は同じ銘柄とみなされます。`}
       </p>
     </form>
   );

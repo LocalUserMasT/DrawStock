@@ -48,7 +48,9 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
   // 非表示中は説明文も出さず、パネルごと省く
   const showMyPnl = !isDrawer || settled;
   const rankingHidden = status === "JUDGING" || status === "SETTLING" ? "判定中はランキングを非表示にしています" : null;
-  const tabs = showMyPnl ? MOBILE_TABS : MOBILE_TABS.filter((t) => t.id !== "pnl" && t.id !== "rank");
+  // 描画担当のプレイ中は株価・市場も出さず、描画画面だけにする（精算後は通常表示）
+  const drawerOnly = isDrawer && !settled;
+  const tabs = drawerOnly ? [] : MOBILE_TABS;
   // 損益・ランキングのタブが消えたときは売買タブへ戻す
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "trade";
   const panelClass = (t: MobileTab) => `tabbed${activeTab === t ? " tab-on" : ""}`;
@@ -93,7 +95,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
       )}
       {me?.eliminated && <div className="info-bar">破産したため、観戦のみです。</div>}
 
-      <div className="game-grid">
+      <div className={`game-grid${drawerOnly ? " drawer-only" : ""}`}>
         <div className="main-col">
         <div className="stage">
           {status === "PREPARING" && isDrawer && round ? (
@@ -110,6 +112,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
             </>
           )}
           {status === "JUDGING" && !isDrawer && <div className="stage-note">{drawer?.nickname} さんが正解を判定しています…</div>}
+          {tabs.length > 0 && (
           <nav className="mobile-tabs" role="tablist" aria-label="表示切替">
             {tabs.map((t) => (
               <button key={t.id} role="tab" aria-selected={activeTab === t.id} className={activeTab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
@@ -117,6 +120,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
               </button>
             ))}
           </nav>
+          )}
         </div>
 
         {showMyPnl && (
@@ -131,6 +135,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
         )}
         </div>
 
+        {!drawerOnly && (
         <div className="side">
           <div className={panelClass("trade")}>
           <MarketPanel
@@ -141,11 +146,12 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
             selectedId={selectedId}
             onSelect={setSelectedId}
             closedReason={status === "PREPARING" ? null : marketOpen ? null : "市場閉鎖"}
-            onTrade={(stockId, side, qty, limitTotal) =>
-              round && api.order({ type: "trade", orderId: newOrderId(), roundId: round.roundId, stockId, side, qty, limitTotal })
+            now={now}
+            onTrade={(stockId, side, qty) =>
+              round && api.order({ type: "trade", orderId: newOrderId(), roundId: round.roundId, stockId, side, qty })
             }
-            onList={(label, qty, limitTotal) =>
-              round && api.order({ type: "create_stock", orderId: newOrderId(), roundId: round.roundId, label, qty, limitTotal })
+            onList={(label) =>
+              round && api.order({ type: "create_stock", orderId: newOrderId(), roundId: round.roundId, label })
             }
           />
           </div>
@@ -166,6 +172,7 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
             </section>
           )}
         </div>
+        )}
       </div>
 
       {status === "JUDGING" && isDrawer && state.judgment && <JudgePanel api={api} now={now} />}
@@ -186,6 +193,13 @@ export function GameScreen({ api, session }: { api: RoomApi; session: Session })
     </main>
   );
 }
+
+const KIND_LABEL: Record<NonNullable<RoundResult["stockKinds"][string]>, string> = {
+  correct: "◎ 正解",
+  synonym: "△ 同義（後発）",
+  incorrect: "✕ 不正解",
+  dobon: "☠ ドボン",
+};
 
 type MobileTab = "trade" | "chart" | "pnl" | "rank";
 const MOBILE_TABS: { id: MobileTab; label: string }[] = [
@@ -259,17 +273,22 @@ function PreparePanel({ api, roundId, prompt, seconds }: { api: RoomApi; roundId
 function JudgePanel({ api, now }: { api: RoomApi; now: number }) {
   const j = api.state.judgment!;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dobonId, setDobonId] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const toggle = (id: string) => {
     const next = new Set(selected);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setSelected(next);
+    // 正解候補に選んだ銘柄はドボンにできない
+    if (next.has(id) && dobonId === id) setDobonId(null);
   };
   const submit = (ids: string[]) => {
     setSent(true);
-    api.send({ type: "submit_judgment", roundId: j.roundId, selectedStockIds: ids });
+    api.send({ type: "submit_judgment", roundId: j.roundId, selectedStockIds: ids, dobonStockId: dobonId });
   };
+  // ドボン候補：正解候補に選んでいない銘柄すべて（初期銘柄も含む）
+  const dobonCandidates = j.stocks.filter((s) => !selected.has(s.id));
   return (
     <div className="modal-backdrop">
       <div className="modal panel pad judge" role="dialog" aria-labelledby="judge-title">
@@ -277,12 +296,33 @@ function JudgePanel({ api, now }: { api: RoomApi; now: number }) {
         <p>
           お題 <strong>{api.state.prompt?.text}</strong> と<strong>同じ意味</strong>の銘柄をすべて選んでください。
         </p>
-        <p className="fine">選んだ中で最も早く上場された1銘柄だけが正解になります（後から上場された同義語は0円）。残り {secondsLeft(j.deadline, now)} 秒。</p>
+        <p className="fine">選んだ中で最も早く上場された1銘柄だけが正解（閉鎖時株価の1.5倍）になります。後から上場された同義語は1.0倍です。残り {secondsLeft(j.deadline, now)} 秒。</p>
         <ul className="judge-list">
           {j.stocks.map((s) => (
             <li key={s.id}>
               <label>
                 <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)} />
+                <span className="seq">上場 #{s.listingSeq}</span>
+                <span className="stock-label">{s.label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <h3>ドボン銘柄（任意・1つまで）</h3>
+        <p className="fine">
+          お題と明らかに違う銘柄を選ぶと、その上場者と、{RULES.dobonShareThreshold}株以上を同時に持った人から精算後資産の{RULES.dobonPenaltyPercent}%を徴収します（初期銘柄は保有者のみ対象）。正解候補に選んだ銘柄は選べません。
+        </p>
+        <ul className="judge-list">
+          <li>
+            <label>
+              <input type="radio" name="dobon" checked={dobonId === null} onChange={() => setDobonId(null)} />
+              <span className="stock-label">ドボンなし</span>
+            </label>
+          </li>
+          {dobonCandidates.map((s) => (
+            <li key={s.id}>
+              <label>
+                <input type="radio" name="dobon" checked={dobonId === s.id} onChange={() => setDobonId(s.id)} />
                 <span className="seq">上場 #{s.listingSeq}</span>
                 <span className="stock-label">{s.label}</span>
               </label>
@@ -348,7 +388,17 @@ function RoundResultView({
                   ・閉鎖時 {formatYen(result.closePrices[winner.id])} × 1.5 ＝ <strong>{formatYen(result.settlePrice!)}</strong>／株
                 </>
               ) : (
-                <>正解なし：全銘柄 0円で精算</>
+                <>正解なし：全銘柄を閉鎖時株価の1.0倍で精算</>
+              )}
+            </p>
+            <p className="verdict">
+              {result.dobonStockId ? (
+                <>
+                  ドボン銘柄：<strong>{result.stocks.find((s) => s.id === result.dobonStockId)?.label ?? "?"}</strong>
+                  ・徴収 {formatYen(result.dobon?.collected ?? 0)}／再分配 {formatYen(result.dobon?.distributed ?? 0)}
+                </>
+              ) : (
+                <>今回のドボン銘柄はありません</>
               )}
             </p>
             <div className="table-scroll">
@@ -359,20 +409,21 @@ function RoundResultView({
                   <th scope="col">銘柄</th>
                   <th scope="col" className="num">閉鎖時</th>
                   <th scope="col">判定</th>
-                  <th scope="col" className="num">精算</th>
+                  <th scope="col" className="num">精算単価</th>
                 </tr>
               </thead>
               <tbody>
                 {result.stocks.map((s) => {
-                  const win = s.id === result.winningStockId;
-                  const sel = result.selectedStockIds.includes(s.id);
+                  const kind = result.stockKinds[s.id] ?? "incorrect";
                   return (
-                    <tr key={s.id} className={win ? "up" : "crash"}>
+                    <tr key={s.id} className={kind === "correct" ? "up" : kind === "dobon" ? "crash" : ""}>
                       <td>#{s.listingSeq}</td>
                       <td>{s.label}</td>
                       <td className="num">{formatYen(result.closePrices[s.id])}</td>
-                      <td>{win ? "◎ 正解" : sel ? "△ 同義（後発）" : "✕ 不正解"}</td>
-                      <td className="num strong">{win ? formatYen(result.settlePrice!) : "0円 ▼暴落"}</td>
+                      <td>{KIND_LABEL[kind]}</td>
+                      <td className="num strong">
+                        {formatYen(result.settleUnits[s.id] ?? result.closePrices[s.id])}（×{kind === "correct" ? "1.5" : "1.0"}）
+                      </td>
                     </tr>
                   );
                 })}
@@ -391,7 +442,8 @@ function RoundResultView({
           <thead>
             <tr>
               <th scope="col">プレイヤー</th>
-              <th scope="col" className="num">正解株精算</th>
+              <th scope="col" className="num">株式精算</th>
+              <th scope="col" className="num">ドボン</th>
               <th scope="col" className="num">描画報酬</th>
               <th scope="col" className="num">損益</th>
               <th scope="col" className="num">残高</th>
@@ -405,7 +457,12 @@ function RoundResultView({
                   {p.playerId === result.drawerId && <span className="badge">描画</span>}
                   {p.eliminated && <span className="badge closed">破産</span>}
                 </td>
-                <td className="num">{p.redemption ? `${formatYen(p.redemption)}（${p.winningQty}株）` : "—"}</td>
+                <td className="num">{p.redemption ? formatYen(p.redemption) : "—"}</td>
+                <td className="num">
+                  {p.dobonPenalty ? <span className="signed neg">−{formatYen(p.dobonPenalty)}</span> : null}
+                  {p.dobonBonus ? <span className="signed pos">+{formatYen(p.dobonBonus)}</span> : null}
+                  {!p.dobonPenalty && !p.dobonBonus ? "—" : null}
+                </td>
                 <td className="num">{p.reward ? formatYen(p.reward, { sign: true }) : "—"}</td>
                 <td className="num change">{formatYen(p.pnl, { sign: true })}</td>
                 <td className="num strong">{formatYen(p.cashAfter)}</td>
@@ -414,8 +471,30 @@ function RoundResultView({
           </tbody>
         </table>
         </div>
-        <p className="fine">次のラウンドまで {seconds} 秒。株価チャートは閉じると確認できます。</p>
+        <ResultAck api={api} session={session} />
+        <p className="fine">次のラウンドまで {seconds} 秒（全員が確認完了を押すとすぐに進みます）。株価チャートは閉じると確認できます。</p>
       </div>
+    </div>
+  );
+}
+
+/** 「確認完了」ボタンと、確認済みの人数 */
+function ResultAck({ api, session }: { api: RoomApi; session: Session }) {
+  const room = api.state.room!;
+  const round = room.round;
+  if (!round) return null;
+  const acks = round.resultAcks ?? [];
+  const done = acks.includes(session.playerId);
+  const online = room.players.filter((p) => p.connected);
+  const doneCount = online.filter((p) => acks.includes(p.id)).length;
+  return (
+    <div className="row">
+      <button className="btn primary" disabled={done} onClick={() => api.send({ type: "result_ack", roundId: round.roundId })}>
+        {done ? "確認済み" : "確認完了"}
+      </button>
+      <span className="muted">
+        確認済み {doneCount}/{online.length}人
+      </span>
     </div>
   );
 }
