@@ -1,7 +1,7 @@
 // 4.1節：独立価格市場。内部の純発行株数 q から価格 p(q) を決める。
 import { RULES } from "./rules";
 
-/** p(q) = min(100, max(1, 10 + q)) C（minor 単位で返す） */
+/** p(q) = min(100, max(1, 10 + 10q)) 円（変動幅は RULES.priceStep。minor 単位で返す） */
 export function priceAt(q: number): number {
   const p = RULES.initialPrice + q * RULES.priceStep;
   return Math.min(RULES.priceMax, Math.max(RULES.priceMin, p));

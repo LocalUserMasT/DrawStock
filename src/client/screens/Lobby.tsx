@@ -81,7 +81,7 @@ export function Lobby({ api, session }: { api: RoomApi; session: Session }) {
         <ul>
           <li>初期資金 {formatYen(RULES.initialCash)}。ラウンド数は人数と同じで、全員が1回ずつ描きます。</li>
           <li>描画 {RULES.drawMs / 1000} 秒。市場は終了 {RULES.marketCloseBeforeEndMs / 1000} 秒前に閉鎖。</li>
-          <li>株価は初値 {formatYen(RULES.initialPrice)}、1株買うごとに +1円、売るごとに −1円（上限 {formatYen(RULES.priceMax)}、1注文 {RULES.maxOrderQty} 株まで）。</li>
+          <li>株価は初値 {formatYen(RULES.initialPrice)}、1株買うごとに +{formatYen(RULES.priceStep)}、売るごとに −{formatYen(RULES.priceStep)}（上限 {formatYen(RULES.priceMax)}、1注文 {RULES.maxOrderQty} 株まで）。</li>
           <li>上場手数料 {formatYen(RULES.listingFee)}。1人 {RULES.maxListingsPerPlayer} 銘柄・全体 {RULES.maxStocksPerRound} 銘柄まで。</li>
           <li>正解株は閉鎖時株価 × 1.5、不正解株は 0円。同じ意味の銘柄は最初に上場されたものだけが正解。</li>
           <li>描画担当は文字・数字で答えを書かないでください。正解株の利益合計の 30% が描画報酬になります。</li>

@@ -87,7 +87,7 @@ export function PriceChart({ market, selectedId, single, elapsedMs }: Props) {
             max: (RULES.drawMs - RULES.marketCloseBeforeEndMs) / 1000,
             title: { display: true, text: "経過時間（秒）", color: text },
             grid: { color: grid },
-            ticks: { color: text, stepSize: 10 },
+            ticks: { color: text, stepSize: 20 },
           },
           y: {
             type: "linear",

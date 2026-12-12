@@ -4,12 +4,12 @@
 export const MINOR_PER_YEN = 100;
 
 export const RULES = {
-  minPlayers: 3,
+  minPlayers: 2,
   maxPlayers: 6,
   initialCash: 1000 * MINOR_PER_YEN,
 
-  /** 描画時間 60 秒、市場は描画終了 10 秒前に閉鎖 */
-  drawMs: 60_000,
+  /** 描画時間 2 分、市場は描画終了 10 秒前に閉鎖（取引は 110 秒） */
+  drawMs: 120_000,
   marketCloseBeforeEndMs: 10_000,
   /** 準備（初期銘柄設定）の制限時間。設計書に規定なし（実装上の暫定値） */
   prepareMs: 45_000,
@@ -22,7 +22,8 @@ export const RULES = {
 
   maxInitialStocks: 5,
   initialPrice: 10 * MINOR_PER_YEN,
-  priceStep: 1 * MINOR_PER_YEN,
+  /** 1 株の売買ごとの価格変動幅（v0.3 の 1円から 10円へ変更） */
+  priceStep: 10 * MINOR_PER_YEN,
   priceMin: 1 * MINOR_PER_YEN,
   priceMax: 100 * MINOR_PER_YEN,
   maxOrderQty: 10,

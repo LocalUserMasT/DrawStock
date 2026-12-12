@@ -163,7 +163,7 @@ function OrderPanel({
         </button>
       </div>
       <p className="fine">
-        1株ごとに価格が1円動きます。購入後 {formatYen(Math.min(RULES.priceMax, stock.price + qty * RULES.priceStep))}
+        1株ごとに価格が{formatYen(RULES.priceStep)}動きます。購入後 {formatYen(Math.min(RULES.priceMax, stock.price + qty * RULES.priceStep))}
         {buy > cash && canTrade ? "・現金不足" : ""}
       </p>
     </div>
